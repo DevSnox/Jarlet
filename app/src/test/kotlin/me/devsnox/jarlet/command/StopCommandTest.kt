@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import me.devsnox.jarlet.Jarlet
+import me.devsnox.jarlet.server.ServerLayout
 
 /**
  * `jarlet stop <name>` coverage -- entirely network-free and process-spawn-
@@ -46,8 +47,8 @@ class StopCommandTest : CommandTestSupport() {
     @Test
     fun `a stale PID file for a dead process is cleaned up and reported`() {
         val serverDir = createServerDir("myserver")
-        val jarletDir = Files.createDirectories(serverDir.resolve(".jarlet"))
-        val pidFile = jarletDir.resolve("server.pid")
+        val pidFile = ServerLayout.forInstance(serverDir).pidFile
+        Files.createDirectories(pidFile.parent)
         // A PID astronomically unlikely to be alive on any real machine.
         Files.writeString(pidFile, "999999999\n")
 
@@ -61,9 +62,10 @@ class StopCommandTest : CommandTestSupport() {
     @Test
     fun `a live PID whose command line is not the configured server is rejected`() {
         val serverDir = createServerDir("myserver")
-        val jarletDir = Files.createDirectories(serverDir.resolve(".jarlet"))
+        val pidFile = ServerLayout.forInstance(serverDir).pidFile
+        Files.createDirectories(pidFile.parent)
         val ownPid = ProcessHandle.current().pid()
-        Files.writeString(jarletDir.resolve("server.pid"), "$ownPid\n")
+        Files.writeString(pidFile, "$ownPid\n")
 
         val result = Jarlet().test(listOf("stop", "myserver"))
 
@@ -77,8 +79,9 @@ class StopCommandTest : CommandTestSupport() {
     @Test
     fun `an unparseable PID file is rejected`() {
         val serverDir = createServerDir("myserver")
-        val jarletDir = Files.createDirectories(serverDir.resolve(".jarlet"))
-        Files.writeString(jarletDir.resolve("server.pid"), "not-a-number\n")
+        val pidFile = ServerLayout.forInstance(serverDir).pidFile
+        Files.createDirectories(pidFile.parent)
+        Files.writeString(pidFile, "not-a-number\n")
 
         val result = Jarlet().test(listOf("stop", "myserver"))
 

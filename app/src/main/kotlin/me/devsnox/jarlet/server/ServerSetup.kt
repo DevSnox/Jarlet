@@ -58,7 +58,9 @@ internal object ServerSetup {
         try {
             Files.createDirectories(serverDir)
 
-            val serverJar = serverDir.resolve("server.jar")
+            val layout = ServerLayout.forInstance(serverDir)
+            layout.ensure()
+            val serverJar = layout.serverJar
             if (!Files.isRegularFile(serverJar)) {
                 val installedVersion = adapter.install(server.packageInfo.name, server.packageInfo.version, serverJar, server.policy)
                 // Recording this here means StartCommand's own drift-check
@@ -70,12 +72,12 @@ internal object ServerSetup {
             }
 
             if (adapter.isMinecraftServer(server.packageInfo.name)) {
-                val eulaFile = serverDir.resolve("eula.txt")
+                val eulaFile = layout.eulaFile
                 if (!Files.isRegularFile(eulaFile)) {
                     Files.writeString(eulaFile, "eula=true\n")
                 }
 
-                val propertiesFile = serverDir.resolve("server.properties")
+                val propertiesFile = layout.configDir.resolve("server.properties")
                 if (!Files.isRegularFile(propertiesFile)) {
                     Files.writeString(
                         propertiesFile,

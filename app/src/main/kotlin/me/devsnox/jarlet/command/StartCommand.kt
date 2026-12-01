@@ -39,7 +39,7 @@ class StartCommand : JarletCommand(name = "start") {
 
         if (foreground) {
             val process = ProcessBuilder(preparation.command)
-                .directory(preparation.serverDir.toFile())
+                .directory(preparation.workingDirectory.toFile())
                 .inheritIO()
                 .start()
             throw ProgramResult(process.waitFor())

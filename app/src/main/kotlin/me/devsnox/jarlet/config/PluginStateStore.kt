@@ -3,6 +3,7 @@ package me.devsnox.jarlet.config
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import me.devsnox.jarlet.server.ServerLayout
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -58,7 +59,7 @@ object PluginStateStore {
     }
 
     /** Path to `plugins-state.json` inside [serverDir]. */
-    fun stateFile(serverDir: Path): Path = serverDir.resolve(STATE_FILENAME)
+    fun stateFile(serverDir: Path): Path = ServerLayout.forInstance(serverDir).stateDir.resolve(STATE_FILENAME)
 
     /**
      * The whole `plugins-state.json` array, or an empty list if no state
@@ -138,9 +139,10 @@ object PluginStateStore {
      * so a reader never observes a partially-written file.
      */
     private fun writeAll(serverDir: Path, entries: List<InstalledVersion>) {
-        Files.createDirectories(serverDir)
+        val stateDir = ServerLayout.forInstance(serverDir).stateDir
+        Files.createDirectories(stateDir)
         val file = stateFile(serverDir)
-        val tmp = Files.createTempFile(serverDir, ".$STATE_FILENAME", null)
+        val tmp = Files.createTempFile(stateDir, ".$STATE_FILENAME", null)
         try {
             Files.writeString(tmp, json.encodeToString(entries))
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING)

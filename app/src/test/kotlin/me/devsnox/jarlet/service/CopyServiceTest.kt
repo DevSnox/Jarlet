@@ -39,8 +39,8 @@ class CopyServiceTest {
     fun `copies selected world without unrelated resources`() {
         val source = root.resolve("prod/survival")
         val target = root.resolve("test/survival")
-        Files.createDirectories(source.resolve("world"))
-        Files.writeString(source.resolve("world/level.dat"), "world")
+        Files.createDirectories(source.resolve("worlds/world"))
+        Files.writeString(source.resolve("worlds/world/level.dat"), "world")
         Files.createDirectories(source.resolve("config"))
         Files.writeString(source.resolve("config/server.conf"), "source")
         writeToml(source, listOf(JarletToml.Plugin("hangar", "LuckPerms")))
@@ -52,7 +52,7 @@ class CopyServiceTest {
             setOf("data.world.world"),
         )
 
-        assertTrue(Files.isRegularFile(target.resolve("world/level.dat")))
+        assertTrue(Files.isRegularFile(target.resolve("worlds/world/level.dat")))
         assertTrue(!Files.exists(target.resolve("config/server.conf")))
     }
 
@@ -79,13 +79,13 @@ class CopyServiceTest {
     fun `all discovers arbitrary validated worlds but excludes server directories`() {
         val source = root.resolve("prod/survival")
         writeToml(source, emptyList())
-        Files.createDirectories(source.resolve("custom-world"))
-        Files.writeString(source.resolve("custom-world/level.dat"), "world")
+        Files.createDirectories(source.resolve("worlds/custom-world"))
+        Files.writeString(source.resolve("worlds/custom-world/level.dat"), "world")
         Files.createDirectories(source.resolve("plugins"))
         Files.writeString(source.resolve("plugins/level.dat"), "not a world")
         Files.createDirectories(source.resolve("logs"))
         Files.writeString(source.resolve("logs/level.dat"), "not a world")
-        Files.createDirectories(source.resolve("looks-like-data"))
+        Files.createDirectories(source.resolve("worlds/looks-like-data"))
 
         val resources = ResourceResolver(source, JarletToml.read(source.resolve(ServerPaths.templateFilename())))
             .resolve(ResourceSelector.All)
@@ -171,8 +171,8 @@ class CopyServiceTest {
         writeToml(source, emptyList())
         writeToml(target, emptyList())
         writeToml(unmatched, emptyList())
-        Files.createDirectories(source.resolve("world"))
-        Files.writeString(source.resolve("world/level.dat"), "prod-world")
+        Files.createDirectories(source.resolve("worlds/world"))
+        Files.writeString(source.resolve("worlds/world/level.dat"), "prod-world")
 
         val result = CopyService.copyEnvironment(
             sourceEnvironment = "prod",
@@ -181,7 +181,7 @@ class CopyServiceTest {
         )
 
         assertTrue(result.instances.map { it.target.toString() } == listOf("test/survival"))
-        assertTrue(Files.readString(target.resolve("world/level.dat")) == "prod-world")
+        assertTrue(Files.readString(target.resolve("worlds/world/level.dat")) == "prod-world")
         assertTrue(!Files.exists(root.resolve("test/lobby")))
     }
 

@@ -3,6 +3,7 @@ package me.devsnox.jarlet.config
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import me.devsnox.jarlet.server.ServerLayout
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -36,7 +37,7 @@ object ServerStateStore {
     }
 
     /** Path to `server-state.json` inside [serverDir]. */
-    fun stateFile(serverDir: Path): Path = serverDir.resolve(STATE_FILENAME)
+    fun stateFile(serverDir: Path): Path = ServerLayout.forInstance(serverDir).stateDir.resolve(STATE_FILENAME)
 
     /** The locally-recorded installed server record, or `null` if none exists yet (or the file is unreadable). */
     fun read(serverDir: Path): InstalledServer? {
@@ -52,9 +53,10 @@ object ServerStateStore {
      * file, same as [PluginStateStore.writeAll].
      */
     fun write(serverDir: Path, entry: InstalledServer) {
-        Files.createDirectories(serverDir)
+        val stateDir = ServerLayout.forInstance(serverDir).stateDir
+        Files.createDirectories(stateDir)
         val file = stateFile(serverDir)
-        val tmp = Files.createTempFile(serverDir, ".$STATE_FILENAME", null)
+        val tmp = Files.createTempFile(stateDir, ".$STATE_FILENAME", null)
         try {
             Files.writeString(tmp, json.encodeToString(entry))
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING)

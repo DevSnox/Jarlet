@@ -7,6 +7,7 @@ import me.devsnox.jarlet.instance.InstanceRef
 import me.devsnox.jarlet.instance.PluginPackageResource
 import me.devsnox.jarlet.instance.ServerPackageResource
 import me.devsnox.jarlet.instance.WorldResource
+import me.devsnox.jarlet.server.ServerLayout
 
 /** Reconciles server package declarations through the existing server service. */
 internal object ServerPackageTransferHandler {
@@ -31,8 +32,8 @@ internal object WorldTransferHandler {
     fun transfer(resource: WorldResource, targetRoot: Path): ResourceTransferResult {
         val source = resource.directory
         if (!Files.isDirectory(source)) throw JarletServiceException.NotFound("World source does not exist: $source")
-        requireStopped(source.parent)
-        requireStopped(targetRoot)
+        requireStopped(instanceRoot(source))
+        requireStopped(instanceRoot(targetRoot))
 
         val before = fingerprint(source)
         val staging = Files.createTempDirectory(targetRoot, ".jarlet-world-")
@@ -84,10 +85,13 @@ internal object WorldTransferHandler {
 
     private fun requireStopped(instanceRoot: Path?) {
         if (instanceRoot == null) return
-        val pidFile = instanceRoot.resolve(".jarlet/server.pid")
+        val pidFile = ServerLayout.forInstance(instanceRoot).pidFile
         val pid = if (Files.isRegularFile(pidFile)) Files.readString(pidFile).trim().toLongOrNull() else null
         if (pid != null && ProcessHandle.of(pid).map { it.isAlive }.orElse(false)) {
             throw JarletServiceException.Conflict("World transfer requires stopped instance at $instanceRoot")
         }
     }
+
+    private fun instanceRoot(path: Path): Path =
+        if (path.fileName?.toString() == "worlds") path.parent else path
 }

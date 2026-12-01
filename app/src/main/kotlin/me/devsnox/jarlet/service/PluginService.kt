@@ -12,6 +12,7 @@ import me.devsnox.jarlet.plugin.PluginDeclarer
 import me.devsnox.jarlet.plugin.PluginDependencyChecker
 import me.devsnox.jarlet.plugin.PluginRouter
 import me.devsnox.jarlet.plugin.SourceResolver
+import me.devsnox.jarlet.server.ServerLayout
 
 /**
  * Transport-agnostic entry point for every `jarlet plugin ...` operation --
@@ -157,7 +158,9 @@ object PluginService {
 
         val (serverDir, tomlFile, toml) = resolveServerToml(name)
 
-        val pluginsDir = serverDir.resolve("plugins")
+        val layout = ServerLayout.forInstance(serverDir)
+        layout.ensure()
+        val pluginsDir = layout.packagePluginsDir
         Files.createDirectories(pluginsDir)
 
         val policy = if (pin != null) {
@@ -187,7 +190,9 @@ object PluginService {
     fun remove(name: String?, identifier: String): PluginRemoveResult {
         val (serverDir, tomlFile, toml) = resolveServerToml(name)
 
-        val pluginsDir = serverDir.resolve("plugins")
+        val layout = ServerLayout.forInstance(serverDir)
+        layout.ensure()
+        val pluginsDir = layout.packagePluginsDir
         Files.createDirectories(pluginsDir)
 
         val resolved = SourceResolver.resolveDeclaredIdentifier(toml, identifier, "remove")
@@ -224,7 +229,9 @@ object PluginService {
     fun update(name: String?, identifier: String, trust: Boolean, resolveDependencies: Boolean): PluginUpdateResult {
         val (serverDir, tomlFile, toml) = resolveServerToml(name)
 
-        val pluginsDir = serverDir.resolve("plugins")
+        val layout = ServerLayout.forInstance(serverDir)
+        layout.ensure()
+        val pluginsDir = layout.packagePluginsDir
         Files.createDirectories(pluginsDir)
 
         if (identifier == "*") {

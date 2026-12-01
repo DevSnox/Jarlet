@@ -6,6 +6,7 @@ import me.devsnox.jarlet.config.JarletToml
 import me.devsnox.jarlet.config.PluginStateStore
 import me.devsnox.jarlet.config.ServerStateStore
 import me.devsnox.jarlet.service.JarletServiceException
+import me.devsnox.jarlet.server.ServerLayout
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -30,7 +31,7 @@ data class WorldResource(
     val directory: Path,
 ) : ResolvedResource
 
-/** Resolves semantic package/world selectors against the standard instance root. */
+/** Resolves semantic package/world selectors against the selected instance layout. */
 class ResourceResolver(
     private val instanceRoot: Path,
     private val toml: JarletToml,
@@ -41,7 +42,7 @@ class ResourceResolver(
         is ResourceSelector.PluginPackage -> pluginPackages(selectPlugins(selector.identifier))
         ResourceSelector.AllWorlds -> worlds(discoverWorldDirectories())
         is ResourceSelector.World -> {
-            val directory = instanceRoot.resolve(selector.name)
+            val directory = ServerLayout.forInstance(instanceRoot).worldsDir.resolve(selector.name)
             if (WorldDirectoryValidator.isWorld(directory)) worlds(listOf(directory)) else emptyList()
         }
         ResourceSelector.All -> listOf(serverPackage()) + pluginPackages(toml.plugins) + worlds(discoverWorldDirectories())
@@ -71,8 +72,12 @@ class ResourceResolver(
         return matches
     }
 
-    private fun discoverWorldDirectories(): List<Path> = Files.list(instanceRoot).use { paths ->
-        paths.filter(WorldDirectoryValidator::isWorld).sorted().toList()
+    private fun discoverWorldDirectories(): List<Path> {
+        val worldsDir = ServerLayout.forInstance(instanceRoot).worldsDir
+        if (!Files.isDirectory(worldsDir)) return emptyList()
+        return Files.list(worldsDir).use { paths ->
+            paths.filter(WorldDirectoryValidator::isWorld).sorted().toList()
+        }
     }
 }
 

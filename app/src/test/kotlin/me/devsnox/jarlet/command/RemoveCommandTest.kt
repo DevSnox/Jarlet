@@ -10,6 +10,7 @@ import me.devsnox.jarlet.Jarlet
 import me.devsnox.jarlet.config.JarletToml
 import me.devsnox.jarlet.config.InstalledVersion
 import me.devsnox.jarlet.config.PluginStateStore
+import me.devsnox.jarlet.server.ServerLayout
 
 /**
  * `jarlet plugin remove <name> <identifier>` coverage -- entirely
@@ -57,7 +58,7 @@ class RemoveCommandTest : CommandTestSupport() {
         )
         val tomlFile = writeServerToml("myserver", defaultToml(plugins = listOf(declared)))
         val serverDir = tomlFile.parent
-        val pluginsDir = Files.createDirectories(serverDir.resolve("plugins"))
+        val pluginsDir = Files.createDirectories(ServerLayout.forInstance(serverDir).packagePluginsDir)
         val jarFile = pluginsDir.resolve("EssentialsX.jar")
         Files.writeString(jarFile, "fake jar bytes")
         PluginStateStore.write(

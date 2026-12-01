@@ -12,6 +12,7 @@ import me.devsnox.jarlet.instance.ServerPackageResource
 import me.devsnox.jarlet.instance.WorldResource
 import java.nio.file.Files
 import java.nio.file.Path
+import me.devsnox.jarlet.server.ServerLayout
 
 /** Explicit semantics for package declaration transfer. */
 enum class PackageTransferMode { POLICY, RESOLVED_PIN }
@@ -98,6 +99,7 @@ object CopyService {
     fun apply(plan: CopyPlan): CopyResult {
         val targetDir = resolver.directory(plan.request.target)
         Files.createDirectories(targetDir)
+        ServerLayout.forInstance(targetDir).ensure()
         val resources = plan.changes.flatMap { it.resources }
             .distinctBy { resourceKey(it) }
             .sortedWith(compareBy({ transferPriority(it) }, { resourceKey(it) }))
@@ -158,7 +160,7 @@ object CopyService {
     private fun transfer(resource: ResolvedResource, targetDir: Path, target: InstanceRef): ResourceTransferResult = when (resource) {
         is ServerPackageResource -> ServerPackageTransferHandler.transfer(resource, target)
         is PluginPackageResource -> PluginPackageTransferHandler.transfer(resource, target)
-        is WorldResource -> WorldTransferHandler.transfer(resource, targetDir)
+        is WorldResource -> WorldTransferHandler.transfer(resource, ServerLayout.forInstance(targetDir).worldsDir)
     }
 
     private fun requireConfigured(ref: InstanceRef): Path {
@@ -207,7 +209,7 @@ object CopyService {
             }
         }
         resources.filterIsInstance<WorldResource>().forEach { resource ->
-            if (!Files.isDirectory(targetDir.resolve(resource.id))) {
+            if (!Files.isDirectory(ServerLayout.forInstance(targetDir).worldsDir.resolve(resource.id))) {
                 throw JarletServiceException.OperationFailed("World transfer did not produce ${resource.id}")
             }
         }

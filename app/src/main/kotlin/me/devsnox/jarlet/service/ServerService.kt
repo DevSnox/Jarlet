@@ -13,6 +13,7 @@ import me.devsnox.jarlet.config.write
 import me.devsnox.jarlet.plugin.PluginDependencyChecker
 import me.devsnox.jarlet.plugin.PluginRouter
 import me.devsnox.jarlet.server.ServerPaths
+import me.devsnox.jarlet.server.ServerLayout
 import me.devsnox.jarlet.server.ServerSetup
 
 /**
@@ -36,7 +37,7 @@ object ServerService {
     private val VERSION_PATTERN = Regex("^[0-9A-Za-z._-]+$")
 
     /** Everything [me.devsnox.jarlet.command.StartCommand] needs to actually launch the process, foreground or not. */
-    data class ServerStartPreparation(val serverDir: Path, val toml: JarletToml, val command: List<String>)
+    data class ServerStartPreparation(val serverDir: Path, val workingDirectory: Path, val toml: JarletToml, val command: List<String>)
 
     /** The result of a confirmed-alive background start. */
     data class ServerBackgroundStartResult(val pid: Long, val logFile: Path)
@@ -74,7 +75,9 @@ object ServerService {
         val toml = ServerSetup.readToml(config)
         val server = toml.server
         val adapter = ServerSoftwareAdapters.find(server.packageInfo.name)
-        val serverJar = serverDir.resolve("server.jar")
+        val layout = ServerLayout.forInstance(serverDir)
+        layout.ensure()
+        val serverJar = layout.serverJar
         val installed = ServerStateStore.read(serverDir)
         val needsInstall = !Files.isRegularFile(serverJar) ||
             installed == null || installed.pkg != server.packageInfo.name || installed.minecraftVersion != server.packageInfo.version
@@ -104,6 +107,7 @@ object ServerService {
         val templateName = ServerPaths.templateFilename()
         val serverDir = name?.let(ServerPaths::serverDir)
             ?: java.nio.file.Paths.get("").toAbsolutePath().normalize()
+        val layout = ServerLayout.forInstance(serverDir)
         val config = serverDir.resolve(templateName)
 
         if (!Files.isRegularFile(config)) {
@@ -128,7 +132,8 @@ object ServerService {
         val adapter = ServerSoftwareAdapters.find(server.packageInfo.name)
 
         if (adapter.isMinecraftServer(server.packageInfo.name)) {
-            val eulaFile = serverDir.resolve("eula.txt")
+            layout.ensure()
+            val eulaFile = layout.eulaFile
             val eulaAccepted = Files.isRegularFile(eulaFile) &&
                 Files.readAllLines(eulaFile).any { it == "eula=true" }
             if (!eulaAccepted) {
@@ -137,12 +142,13 @@ object ServerService {
                         "Run jarlet start ${name ?: "<name>"} --accept-eula after reading https://aka.ms/MinecraftEULA",
                     )
                 }
-                Files.createDirectories(serverDir)
+                Files.createDirectories(eulaFile.parent)
                 Files.writeString(eulaFile, "eula=true\n")
             }
         }
 
-        val serverJar = serverDir.resolve("server.jar")
+        layout.ensure()
+        val serverJar = layout.serverJar
         val installedServer = ServerStateStore.read(serverDir)
         val serverDrifted = installedServer == null ||
             installedServer.pkg != server.packageInfo.name ||
@@ -160,7 +166,7 @@ object ServerService {
             throw JarletServiceException.OperationFailed("server.jar installation failed")
         }
 
-        val pluginsDir = serverDir.resolve("plugins")
+        val pluginsDir = layout.packagePluginsDir
         Files.createDirectories(pluginsDir)
         PluginRouter.routeAll(serverDir, pluginsDir, toml.plugins, trustRequested = false)
         var currentToml = toml
@@ -175,9 +181,7 @@ object ServerService {
             }
         }
 
-        val jarletDir = serverDir.resolve(".jarlet")
-        Files.createDirectories(jarletDir)
-        val pidFile = jarletDir.resolve("server.pid")
+        val pidFile = layout.pidFile
 
         if (Files.isRegularFile(pidFile)) {
             val existingPid = Files.readString(pidFile).trim().toLongOrNull()
@@ -189,16 +193,13 @@ object ServerService {
 
         Log.info("Starting ${server.packageInfo.name} ${server.packageInfo.version} with ${server.runtime.memory} memory")
 
-        val command = listOf(
-            "java",
-            "-Xms${server.runtime.memory}",
-            "-Xmx${server.runtime.memory}",
-            "-Dfile.encoding=UTF-8",
-            "-jar",
-            "server.jar",
-        ) + adapter.launchArguments(server.packageInfo.name)
+        val command = layout.startupCommand(
+            server.runtime.memory,
+            server.packageInfo.name,
+            adapter.launchArguments(server.packageInfo.name),
+        )
 
-        return ServerStartPreparation(serverDir, currentToml, command)
+        return ServerStartPreparation(serverDir, layout.runtimeDir, currentToml, command)
     }
 
     /**
@@ -212,12 +213,12 @@ object ServerService {
      */
     fun startBackground(preparation: ServerStartPreparation): ServerBackgroundStartOutcome {
         val serverDir = preparation.serverDir
-        val jarletDir = serverDir.resolve(".jarlet")
-        Files.createDirectories(jarletDir)
-        val pidFile = jarletDir.resolve("server.pid")
+        val layout = ServerLayout.forInstance(serverDir)
+        layout.ensure()
+        val pidFile = layout.pidFile
 
         val process = ProcessBuilder(preparation.command)
-            .directory(serverDir.toFile())
+            .directory(preparation.workingDirectory.toFile())
             .redirectInput(File("/dev/null"))
             .redirectOutput(File("/dev/null"))
             .redirectErrorStream(true)
@@ -232,7 +233,7 @@ object ServerService {
 
         Thread.sleep(startupCheckDelaySeconds * 1000)
 
-        val logFile = serverDir.resolve("logs/latest.log")
+        val logFile = layout.logsDir.resolve("latest.log")
 
         if (!process.isAlive) {
             Files.deleteIfExists(pidFile)
@@ -263,7 +264,8 @@ object ServerService {
             resolveServerToml(null)
         }
 
-        val pidFile = serverDir.resolve(".jarlet/server.pid")
+        val layout = ServerLayout.forInstance(serverDir)
+        val pidFile = layout.pidFile
         if (!Files.isRegularFile(pidFile)) {
             throw JarletServiceException.Conflict("Server is not running")
         }
@@ -281,7 +283,8 @@ object ServerService {
         val commandLine = info.commandLine().orElseGet {
             (listOf(info.command().orElse("")) + info.arguments().orElse(emptyArray())).joinToString(" ")
         }
-        if (!commandLine.contains("java") || !commandLine.contains("-jar server.jar")) {
+        if (!commandLine.contains("java") || !commandLine.contains("-jar") ||
+            !commandLine.contains(ServerLayout.forInstance(serverDir).serverJar.toAbsolutePath().toString())) {
             throw JarletServiceException.Conflict("PID $serverPid does not appear to be the configured server process")
         }
 
@@ -300,7 +303,7 @@ object ServerService {
             Thread.sleep(1000)
         }
 
-        throw JarletServiceException.OperationFailed("Server did not stop within $stopTimeoutSeconds seconds; inspect logs/latest.log")
+        throw JarletServiceException.OperationFailed("Server did not stop within $stopTimeoutSeconds seconds; inspect ${layout.logsDir.resolve("latest.log")}")
     }
 
     /**

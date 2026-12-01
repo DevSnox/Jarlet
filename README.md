@@ -29,6 +29,8 @@ jarlet start myserver --accept-eula
 
 `setup` materializes a server directory from the bundled default template (see below); `start` launches it, auto-running `setup` first if the server doesn't exist yet.
 
+Startup layout is controlled by the bundled `jarlet-sys.conf` setting `USE_VANILLA_LAYOUT=false` by default. Jarlet mode keeps downloaded binaries and Jarlet metadata under `.jarlet/`, runs Minecraft from `.jarlet/runtime/`, and exposes `config/`, `plugins/`, `worlds/`, `data/`, and `logs/` at the instance root. Set `USE_VANILLA_LAYOUT=yes` to use the conventional flat Minecraft layout instead.
+
 ## Sources
 
 | Kind | Supported                                    |

@@ -8,6 +8,7 @@ import kotlin.test.assertTrue
 import me.devsnox.jarlet.Jarlet
 import me.devsnox.jarlet.config.InstalledServer
 import me.devsnox.jarlet.config.ServerStateStore
+import me.devsnox.jarlet.server.ServerLayout
 
 /**
  * `jarlet start <name> [template-file] [--foreground] [--accept-eula]`
@@ -85,15 +86,18 @@ class StartCommandTest : CommandTestSupport() {
     fun `starting refuses to run when a live PID is already recorded`() {
         val tomlFile = writeServerToml("myserver")
         val serverDir = tomlFile.parent
+        val layout = ServerLayout.forInstance(serverDir)
 
         // Pre-accept the EULA and drop in a placeholder server.jar, with a
         // matching server-state.json record, so the command never reaches
         // the network-dependent install step.
-        Files.writeString(serverDir.resolve("eula.txt"), "eula=true\n")
-        Files.writeString(serverDir.resolve("server.jar"), "not a real jar, just needs to exist")
+        Files.createDirectories(layout.eulaFile.parent)
+        Files.writeString(layout.eulaFile, "eula=true\n")
+        Files.createDirectories(layout.serverJar.parent)
+        Files.writeString(layout.serverJar, "not a real jar, just needs to exist")
         ServerStateStore.write(serverDir, InstalledServer(pkg = "paper", minecraftVersion = "1.21.1"))
 
-        val jarletDir = Files.createDirectories(serverDir.resolve(".jarlet"))
+        val jarletDir = Files.createDirectories(layout.pidFile.parent)
         val ownPid = ProcessHandle.current().pid()
         Files.writeString(jarletDir.resolve("server.pid"), "$ownPid\n")
 
@@ -110,9 +114,12 @@ class StartCommandTest : CommandTestSupport() {
     fun `matching server-state does not trigger a reinstall`() {
         val tomlFile = writeServerToml("myserver")
         val serverDir = tomlFile.parent
+        val layout = ServerLayout.forInstance(serverDir)
 
-        Files.writeString(serverDir.resolve("eula.txt"), "eula=true\n")
-        Files.writeString(serverDir.resolve("server.jar"), "not a real jar, just needs to exist")
+        Files.createDirectories(layout.eulaFile.parent)
+        Files.writeString(layout.eulaFile, "eula=true\n")
+        Files.createDirectories(layout.serverJar.parent)
+        Files.writeString(layout.serverJar, "not a real jar, just needs to exist")
         ServerStateStore.write(serverDir, InstalledServer(pkg = "paper", minecraftVersion = "1.21.1"))
 
         // A live PID short-circuits the command right after the
@@ -120,7 +127,7 @@ class StartCommandTest : CommandTestSupport() {
         // spawned -- if a reinstall were wrongly attempted here, it would
         // hit the network (unavailable in this sandbox) and fail with a
         // different error before ever reaching this check.
-        val jarletDir = Files.createDirectories(serverDir.resolve(".jarlet"))
+        val jarletDir = Files.createDirectories(layout.pidFile.parent)
         val ownPid = ProcessHandle.current().pid()
         Files.writeString(jarletDir.resolve("server.pid"), "$ownPid\n")
 
@@ -150,15 +157,18 @@ class StartCommandTest : CommandTestSupport() {
         // connectivity.
         val tomlFile = writeServerToml("myserver", defaultToml(minecraftVersion = "0.0.0-nonexistent"))
         val serverDir = tomlFile.parent
+        val layout = ServerLayout.forInstance(serverDir)
 
-        Files.writeString(serverDir.resolve("eula.txt"), "eula=true\n")
-        Files.writeString(serverDir.resolve("server.jar"), "not a real jar, just needs to exist")
+        Files.createDirectories(layout.eulaFile.parent)
+        Files.writeString(layout.eulaFile, "eula=true\n")
+        Files.createDirectories(layout.serverJar.parent)
+        Files.writeString(layout.serverJar, "not a real jar, just needs to exist")
         // Recorded state is for a different Minecraft version than the
         // toml declares -- this drift must force a reinstall attempt,
         // rather than reaching the already-running guard below.
         ServerStateStore.write(serverDir, InstalledServer(pkg = "paper", minecraftVersion = "1.20.4"))
 
-        val jarletDir = Files.createDirectories(serverDir.resolve(".jarlet"))
+        val jarletDir = Files.createDirectories(layout.pidFile.parent)
         val ownPid = ProcessHandle.current().pid()
         Files.writeString(jarletDir.resolve("server.pid"), "$ownPid\n")
 
@@ -186,7 +196,9 @@ class StartCommandTest : CommandTestSupport() {
         // (and pass with statusCode 0) on a machine with real connectivity.
         writeServerToml("myserver", defaultToml(minecraftVersion = "0.0.0-nonexistent"))
         val serverDir = serversDir.resolve("myserver")
-        Files.writeString(serverDir.resolve("eula.txt"), "eula=true\n")
+        val layout = ServerLayout.forInstance(serverDir)
+        Files.createDirectories(layout.eulaFile.parent)
+        Files.writeString(layout.eulaFile, "eula=true\n")
 
         val result = Jarlet().test(listOf("start", "myserver"))
 
