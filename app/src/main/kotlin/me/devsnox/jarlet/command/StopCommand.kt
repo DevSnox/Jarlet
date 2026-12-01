@@ -3,6 +3,7 @@ package me.devsnox.jarlet.command
 import me.devsnox.jarlet.command.lib.JarletCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.parameters.arguments.argument
+import com.github.ajalt.clikt.parameters.arguments.optional
 import me.devsnox.jarlet.Log
 import me.devsnox.jarlet.command.lib.serverCommandBody
 import me.devsnox.jarlet.service.ServerService
@@ -17,7 +18,7 @@ import me.devsnox.jarlet.service.ServerService
 class StopCommand : JarletCommand(name = "stop") {
     override fun help(context: Context) = "Stop a running server instance."
 
-    private val name: String by argument(name = "name")
+    private val name: String? by argument(name = "name", help = "Optional instance name; defaults to the current directory.").optional()
 
     override fun run() = serverCommandBody {
         ServerService.stop(name)

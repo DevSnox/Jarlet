@@ -75,7 +75,7 @@ class UpdateCommandTest : CommandTestSupport() {
     fun `updating with no identifier is rejected`() {
         writeServerToml("myserver")
 
-        val result = Jarlet().test(listOf("plugin", "update", "myserver"))
+        val result = Jarlet().test(listOf("plugin", "update"))
 
         assertEquals(1, result.statusCode)
         assertTrue(result.stderr.contains("identifier", ignoreCase = true), "got: ${result.stderr}")

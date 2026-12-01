@@ -3,6 +3,7 @@ package me.devsnox.jarlet.command
 import me.devsnox.jarlet.command.lib.JarletCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.parameters.arguments.argument
+import com.github.ajalt.clikt.parameters.arguments.multiple
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
 import me.devsnox.jarlet.Log
@@ -27,11 +28,10 @@ class AddCommand : JarletCommand(name = "add") {
 
     override fun help(context: Context) = "Declare and fetch a new plugin for a server."
 
-    private val name by argument(name = "name", help = "Server name (a directory under the servers root).")
-    private val identifier by argument(
-        name = "identifier",
-        help = "Hangar/Spiget slug or numeric id, an 'owner/repo' GitHub identifier, or (with --source) a raw source id.",
-    )
+    private val targetAndIdentifier by argument(
+        name = "name-or-identifier",
+        help = "<name> <identifier>, or just <identifier> from the current directory.",
+    ).multiple()
 
     private val pin by option("--pin", help = "Pin to an exact version, instead of tracking a channel.")
     private val channel by option("--channel", help = "Track this release channel (default: Release).")
@@ -47,6 +47,13 @@ class AddCommand : JarletCommand(name = "add") {
     ).flag(default = false)
 
     override fun run() = serverCommandBody {
+        val (name, identifier) = when (targetAndIdentifier.size) {
+            1 -> null to targetAndIdentifier.single()
+            2 -> targetAndIdentifier[0] to targetAndIdentifier[1]
+            else -> throw me.devsnox.jarlet.service.JarletServiceException.InvalidInput(
+                "Use: jarlet plugin add [<name>] <identifier>",
+            )
+        }
         val result = PluginService.add(name, identifier, pin, channel, sourceOverride, trust, resolveDependencies)
         Log.info("""Declared "${result.id}" (${result.source}) in ${result.tomlFile}""")
     }

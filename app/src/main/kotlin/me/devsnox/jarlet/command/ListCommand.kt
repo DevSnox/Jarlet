@@ -4,6 +4,7 @@ import me.devsnox.jarlet.command.lib.JarletCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.terminal
 import com.github.ajalt.clikt.parameters.arguments.argument
+import com.github.ajalt.clikt.parameters.arguments.optional
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
@@ -25,7 +26,7 @@ class ListCommand : JarletCommand(name = "list") {
 
     override fun help(context: Context) = "List plugins declared for a server, merged with their installed state."
 
-    private val name by argument(name = "name", help = "Server name (a directory under the servers root).")
+    private val name: String? by argument(name = "name", help = "Optional instance name or environment/instance; defaults to the current directory.").optional()
 
     private val page by option("--page", help = "1-indexed page number (see PLUGIN_LIST_PAGE_SIZE in jarlet-sys.conf). Defaults to 1.")
         .int()

@@ -43,21 +43,21 @@ Want another source? Open an issue.
 ```
 jarlet setup <name|environment/name> [template-file]
                                             Create a new server instance from a template
-jarlet start <name> [--accept-eula] [--foreground]
-                                            Start a server, setting it up first if needed
-jarlet stop <name>                         Stop a running server instance
+jarlet start [name] [--accept-eula] [--foreground]
+                                            Start a server; omitted name uses the current directory
+jarlet stop [name]                          Stop a running server; omitted name uses the current directory
 jarlet install <package-version> [target] [package]
                                             Download and verify a server-software package directly
 
-jarlet plugin add <name> <identifier> [--pin <version> | --channel <name>] [--source <hangar|spiget|github>]
+jarlet plugin add [name] <identifier> [--pin <version> | --channel <name>] [--source <hangar|spiget|github>]
                                             Declare and fetch a new plugin
-jarlet plugin remove <name> <identifier>   Undeclare a plugin and delete its installed jar
-jarlet plugin update <name> <identifier|*> Update one declared plugin, or all of them with *
-jarlet plugin list <name>                  List declared plugins and their installed state
-jarlet plugin track <name> <identifier> [--pin <version> | --channel <name> | --track minor|patch]
+jarlet plugin remove [name] <identifier>  Undeclare a plugin and delete its installed jar
+jarlet plugin update [name] <identifier|*> Update one declared plugin, or all of them with *
+jarlet plugin list [name]                 List declared plugins; omitted name uses the current directory
+jarlet plugin track [name] <identifier> [--pin <version> | --channel <name> | --track minor|patch]
                                             Change a declared plugin's update policy
 
-jarlet track <name> [--pin <version> | --channel <name> | --track minor|patch]
+jarlet track [name] [--pin <version> | --channel <name> | --track minor|patch]
                                             Change a server's update policy
 jarlet copy <source> <target> <selector>...  Copy selected packages or worlds
 jarlet copy-environment <source> <target> <selector>...

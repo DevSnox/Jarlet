@@ -18,11 +18,11 @@ import me.devsnox.jarlet.Jarlet
 class StopCommandTest : CommandTestSupport() {
 
     @Test
-    fun `missing name argument is rejected`() {
+    fun `missing name uses the current directory and is rejected when no manifest exists`() {
         val result = Jarlet().test("stop")
 
         assertEquals(1, result.statusCode)
-        assertTrue(result.stderr.contains("name", ignoreCase = true), "got: ${result.stderr}")
+        assertTrue(result.stderr.contains("No Jarlet found in the current directory"), "got: ${result.stderr}")
     }
 
     @Test

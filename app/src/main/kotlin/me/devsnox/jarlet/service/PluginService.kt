@@ -77,7 +77,7 @@ object PluginService {
      * always yields an empty [PluginListResult.rows], without validating
      * [page] against a page count that would be meaningless for zero rows.
      */
-    fun list(name: String, page: Int, all: Boolean): PluginListResult {
+    fun list(name: String?, page: Int, all: Boolean): PluginListResult {
         if (page < 1) {
             throw JarletServiceException.InvalidInput("--page must be a positive integer")
         }
@@ -143,7 +143,7 @@ object PluginService {
      * the declared entry tracks the "Release" channel.
      */
     fun add(
-        name: String,
+        name: String?,
         identifier: String,
         pin: String?,
         channel: String?,
@@ -184,7 +184,7 @@ object PluginService {
      * `plugins-state.json` entry -- in that order, so a failure partway
      * through leaves a predictable partial state.
      */
-    fun remove(name: String, identifier: String): PluginRemoveResult {
+    fun remove(name: String?, identifier: String): PluginRemoveResult {
         val (serverDir, tomlFile, toml) = resolveServerToml(name)
 
         val pluginsDir = serverDir.resolve("plugins")
@@ -221,7 +221,7 @@ object PluginService {
      * independently; a failure for one is logged and skipped rather than
      * propagated, same as the underlying routing.
      */
-    fun update(name: String, identifier: String, trust: Boolean, resolveDependencies: Boolean): PluginUpdateResult {
+    fun update(name: String?, identifier: String, trust: Boolean, resolveDependencies: Boolean): PluginUpdateResult {
         val (serverDir, tomlFile, toml) = resolveServerToml(name)
 
         val pluginsDir = serverDir.resolve("plugins")
@@ -260,7 +260,7 @@ object PluginService {
      * of [pin]/[channel]/[track] is required; [track], if given, must be
      * `"minor"` or `"patch"`.
      */
-    fun track(name: String, identifier: String, pin: String?, channel: String?, track: String?): PluginTrackResult {
+    fun track(name: String?, identifier: String, pin: String?, channel: String?, track: String?): PluginTrackResult {
         val optionCount = listOfNotNull(pin, channel, track).size
         if (optionCount != 1) {
             throw JarletServiceException.InvalidInput("Exactly one of --pin, --channel, or --track is required")

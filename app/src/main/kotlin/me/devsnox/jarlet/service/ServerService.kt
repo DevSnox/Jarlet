@@ -98,14 +98,20 @@ object ServerService {
      * directory to launch it from; throws [JarletServiceException] on any
      * failure along the way.
      */
-    fun prepareStart(name: String, templateFile: String?, acceptEula: Boolean): ServerStartPreparation {
-        ServerPaths.validateName(name)
+    fun prepareStart(name: String?, templateFile: String?, acceptEula: Boolean): ServerStartPreparation {
+        name?.let(ServerPaths::validateName)
 
         val templateName = ServerPaths.templateFilename()
-        val serverDir = ServerPaths.serverDir(name)
+        val serverDir = name?.let(ServerPaths::serverDir)
+            ?: java.nio.file.Paths.get("").toAbsolutePath().normalize()
         val config = serverDir.resolve(templateName)
 
         if (!Files.isRegularFile(config)) {
+            if (name == null) {
+                throw JarletServiceException.NotFound(
+                    "No Jarlet found in the current directory. Provide an instance name or path, for example: jarlet start <name>",
+                )
+            }
             ServerSetup.ensure(name, templateFile)
         }
 
@@ -128,7 +134,7 @@ object ServerService {
             if (!eulaAccepted) {
                 if (!acceptEula) {
                     throw JarletServiceException.InvalidInput(
-                        "Run jarlet start $name --accept-eula after reading https://aka.ms/MinecraftEULA",
+                        "Run jarlet start ${name ?: "<name>"} --accept-eula after reading https://aka.ms/MinecraftEULA",
                     )
                 }
                 Files.createDirectories(serverDir)
@@ -239,12 +245,22 @@ object ServerService {
     }
 
     /** Stops a running server instance, waiting up to `STOP_TIMEOUT_SECONDS` for it to exit. */
-    fun stop(name: String): ServerStopResult {
-        ServerPaths.validateName(name)
+    fun stop(name: String?): ServerStopResult {
+        name?.let(ServerPaths::validateName)
 
-        val serverDir = ServerPaths.serverDir(name)
+        val serverDir = name?.let(ServerPaths::serverDir)
+            ?: java.nio.file.Paths.get("").toAbsolutePath().normalize()
         if (!Files.isDirectory(serverDir)) {
+            if (name == null) {
+                throw JarletServiceException.NotFound(
+                    "No Jarlet found in the current directory. Provide an instance name or path, for example: jarlet stop <name>",
+                )
+            }
             throw JarletServiceException.NotFound("No server named '$name' found at $serverDir")
+        }
+
+        if (name == null) {
+            resolveServerToml(null)
         }
 
         val pidFile = serverDir.resolve(".jarlet/server.pid")
@@ -269,7 +285,7 @@ object ServerService {
             throw JarletServiceException.Conflict("PID $serverPid does not appear to be the configured server process")
         }
 
-        Log.info("Stopping server \"$name\"...")
+        Log.info("Stopping server \"${name ?: serverDir.fileName}\"...")
         handle.destroy()
 
         val stopTimeoutSeconds = SysConfig.default().value("STOP_TIMEOUT_SECONDS").toIntOrNull()
@@ -279,7 +295,7 @@ object ServerService {
         for (attempt in 1..stopTimeoutSeconds) {
             if (!handle.isAlive) {
                 Files.deleteIfExists(pidFile)
-                return ServerStopResult(name, serverPid)
+                return ServerStopResult(name ?: serverDir.fileName.toString(), serverPid)
             }
             Thread.sleep(1000)
         }
@@ -292,7 +308,7 @@ object ServerService {
      * [track] is required; [track], if given, must be `"minor"` or
      * `"patch"`.
      */
-    fun track(name: String, pin: String?, channel: String?, track: String?): ServerTrackResult {
+    fun track(name: String?, pin: String?, channel: String?, track: String?): ServerTrackResult {
         val optionCount = listOfNotNull(pin, channel, track).size
         if (optionCount != 1) {
             throw JarletServiceException.InvalidInput("Exactly one of --pin, --channel, or --track is required")

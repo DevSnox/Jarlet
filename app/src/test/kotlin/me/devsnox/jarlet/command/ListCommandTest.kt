@@ -21,11 +21,11 @@ import me.devsnox.jarlet.config.PluginStateStore
 class ListCommandTest : CommandTestSupport() {
 
     @Test
-    fun `missing name argument is rejected`() {
+    fun `missing name uses the current directory and is rejected when no manifest exists`() {
         val result = Jarlet().test("plugin list")
 
         assertEquals(1, result.statusCode)
-        assertTrue(result.stderr.contains("name", ignoreCase = true), "got: ${result.stderr}")
+        assertTrue(result.stderr.contains("No Jarlet found in the current directory"), "got: ${result.stderr}")
     }
 
     @Test

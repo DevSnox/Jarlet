@@ -3,6 +3,7 @@ package me.devsnox.jarlet.command
 import me.devsnox.jarlet.command.lib.JarletCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.parameters.arguments.argument
+import com.github.ajalt.clikt.parameters.arguments.optional
 import com.github.ajalt.clikt.parameters.options.option
 import me.devsnox.jarlet.Log
 import me.devsnox.jarlet.command.lib.serverCommandBody
@@ -22,7 +23,7 @@ class TrackCommand : JarletCommand(name = "track") {
 
     override fun help(context: Context) = "Change a server's update-tracking policy."
 
-    private val name by argument(name = "name", help = "Server name (a directory under the servers root).")
+    private val name: String? by argument(name = "name", help = "Optional instance name; defaults to the current directory.").optional()
 
     private val pin by option("--pin", help = "Pin to an exact version.")
     private val channel by option("--channel", help = "Track this release channel.")

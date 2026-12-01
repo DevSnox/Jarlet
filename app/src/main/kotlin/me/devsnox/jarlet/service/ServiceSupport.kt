@@ -15,25 +15,36 @@ import me.devsnox.jarlet.server.ServerPaths
  */
 internal data class ServerTomlContext(val serverDir: Path, val tomlFile: Path, val toml: JarletToml)
 
-internal fun resolveServerToml(name: String): ServerTomlContext {
-    val serverDir = ServerPaths.serverDir(name)
+internal fun resolveServerToml(name: String?): ServerTomlContext {
+    val serverDir = if (name == null) {
+        java.nio.file.Paths.get("").toAbsolutePath().normalize()
+    } else {
+        ServerPaths.serverDir(name)
+    }
+    val displayName = name ?: "the current directory"
     if (!Files.isDirectory(serverDir)) {
-        throw JarletServiceException.NotFound("No server named '$name' found at $serverDir")
+        if (name == null) throw JarletServiceException.NotFound(noJarletMessage())
+        throw JarletServiceException.NotFound("No server named '$displayName' found at $serverDir")
     }
 
     val tomlFile = serverDir.resolve(ServerPaths.templateFilename())
     if (!Files.isRegularFile(tomlFile)) {
-        throw JarletServiceException.NotFound("$tomlFile does not exist. Run setup (or start) for '$name' first to generate it.")
+        if (name == null) throw JarletServiceException.NotFound(noJarletMessage())
+        throw JarletServiceException.NotFound("$tomlFile does not exist. Run setup (or start) for '$displayName' first to generate it.")
     }
 
     val toml = try {
         JarletToml.read(tomlFile)
     } catch (e: Exception) {
+        if (name == null) throw JarletServiceException.NotFound(noJarletMessage())
         throw JarletServiceException.InvalidInput("Could not parse $tomlFile as TOML: ${e.message}")
     }
 
     return ServerTomlContext(serverDir, tomlFile, toml)
 }
+
+private fun noJarletMessage(): String =
+    "No Jarlet found in the current directory. Provide an instance name or path, for example: jarlet plugin list <name>"
 
 /**
  * Renders a [JarletToml.Policy] as a short human-readable string --

@@ -29,7 +29,7 @@ import me.devsnox.jarlet.service.ServerService
 class StartCommand : JarletCommand(name = "start") {
     override fun help(context: Context) = "Start a server instance, setting it up first if needed."
 
-    private val name: String by argument(name = "name")
+    private val name: String? by argument(name = "name", help = "Optional instance name; defaults to the current directory.").optional()
     private val templateFile: String? by argument(name = "template-file").optional()
     private val foreground: Boolean by option("--foreground").flag()
     private val acceptEula: Boolean by option("--accept-eula").flag()
@@ -47,7 +47,7 @@ class StartCommand : JarletCommand(name = "start") {
 
         when (val outcome = ServerService.startBackground(preparation)) {
             is ServerService.ServerBackgroundStartOutcome.Started -> {
-                Log.info("Server \"$name\" started with PID ${outcome.result.pid}")
+                Log.info("Server \"${name ?: preparation.serverDir.fileName}\" started with PID ${outcome.result.pid}")
                 Log.info("Logs: ${outcome.result.logFile}")
             }
             is ServerService.ServerBackgroundStartOutcome.Failed -> {
