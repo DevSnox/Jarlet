@@ -21,6 +21,7 @@ data class JarletToml(
     val template: Template,
     val server: Server,
     val plugins: List<Plugin> = emptyList(),
+    val config: Map<String, Map<String, Any?>> = emptyMap(),
 ) {
     data class Template(
         val name: String,
@@ -125,7 +126,24 @@ data class JarletToml(
                 }
             }
 
-            return JarletToml(template = template, server = server, plugins = plugins)
+            val config = buildMap {
+                val configTable = root.getTable("config")
+                if (configTable != null) {
+                    for (file in configTable.keySet()) {
+                        val fileTable = configTable.get(listOf(file)) as? TomlTable
+                            ?: throw IllegalArgumentException("$path has an invalid [config.\"$file\"] table")
+                        put(file, fileTable.keySet().associateWith { key -> tomlValue(fileTable.get(key)) })
+                    }
+                }
+            }
+
+            return JarletToml(template = template, server = server, plugins = plugins, config = config)
+        }
+
+        private fun tomlValue(value: Any?): Any? = when (value) {
+            is TomlTable -> value.keySet().associateWith { key -> tomlValue(value.get(key)) }
+            is org.tomlj.TomlArray -> (0 until value.size()).map { index -> tomlValue(value.get(index)) }
+            else -> value
         }
 
         private fun TomlTable.toPlugin(path: Path): Plugin {
@@ -190,8 +208,37 @@ fun JarletToml.write(path: Path) {
             appendLine("id = ${tomlString(plugin.id)}")
             appendLine("policy = ${plugin.policy.toInlineToml()}")
         }
+
+        for ((file, values) in config.toSortedMap()) {
+            appendLine()
+            writeConfigTable(this, listOf(file), values)
+        }
     }
     Files.writeString(path, text)
+}
+
+private fun writeConfigTable(builder: StringBuilder, path: List<String>, values: Map<String, Any?>) {
+    val scalars = values.filterValues { it !is Map<*, *> }
+    if (scalars.isNotEmpty()) {
+        builder.appendLine("[${path.joinToString(".") { tomlString(it) }}]")
+        for ((key, value) in scalars.toSortedMap()) {
+            builder.appendLine("$key = ${tomlValue(value)}")
+        }
+        builder.appendLine()
+    }
+    values.filterValues { it is Map<*, *> }.forEach { (key, value) ->
+        @Suppress("UNCHECKED_CAST")
+        writeConfigTable(builder, path + key, value as Map<String, Any?>)
+    }
+}
+
+private fun tomlValue(value: Any?): String = when (value) {
+    null -> "\"\""
+    is String -> tomlString(value)
+    is Boolean, is Number -> value.toString()
+    is List<*> -> value.joinToString(prefix = "[", postfix = "]") { tomlValue(it) }
+    is Map<*, *> -> "{}"
+    else -> tomlString(value.toString())
 }
 
 /** Renders [value] as a double-quoted, escaped TOML basic string. */

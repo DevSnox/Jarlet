@@ -106,6 +106,19 @@ track = "channel"
 
 `policy` controls how updates are picked: `track = "channel"` follows a named release channel (`channel = "..."`), `track = "minor"`/`"patch"` stays within a semver bound, and `pin = "<exact version>"` locks to one version. `[server.policy]` and each plugin's `[plugins.policy]` work the same way.
 
+Configuration overrides can declare only the values Jarlet should manage:
+
+```toml
+[config."config/server.properties"]
+motd = "Lemon SkyBlock"
+max-players = 50
+
+[config."plugins/Essentials/config.yml"]
+starting-balance = 100
+```
+
+Jarlet uses an existing instance file first, then an explicit template file, then a conventional configuration bundled in the plugin JAR. If no source exists, it skips the override with a warning. It preserves unrelated values, records hashes and original managed values under `.jarlet/state/`, and avoids rewriting unchanged files.
+
 Paper and Velocity packages are downloaded through the shared PaperMC
 repository adapter. Paper versions refer to Minecraft versions, while
 Velocity versions refer to the Velocity release itself:

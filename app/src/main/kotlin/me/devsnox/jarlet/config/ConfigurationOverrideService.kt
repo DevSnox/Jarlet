@@ -1,0 +1,329 @@
+package me.devsnox.jarlet.config
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.Properties
+import java.util.zip.ZipFile
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import me.devsnox.jarlet.Log
+import me.devsnox.jarlet.server.ServerLayout
+import org.snakeyaml.engine.v2.api.Load
+import org.snakeyaml.engine.v2.api.LoadSettings
+import org.tomlj.Toml
+import org.tomlj.TomlArray
+import org.tomlj.TomlTable
+
+@Serializable
+data class ManagedConfigurationFile(
+    val path: String,
+    val appliedHash: String,
+    val desiredHash: String,
+    val original: Map<String, JsonElement> = emptyMap(),
+    val originalPresent: Set<String> = emptySet(),
+    val applied: Map<String, JsonElement> = emptyMap(),
+)
+
+@Serializable
+private data class ConfigurationState(val files: List<ManagedConfigurationFile> = emptyList())
+
+data class ConfigurationReconcileResult(
+    val path: Path,
+    val applied: Boolean,
+    val skipped: Boolean,
+    val warning: String? = null,
+)
+
+/** Applies declarative config values without copying arbitrary configuration trees. */
+object ConfigurationOverrideService {
+    private const val STATE_FILENAME = "config-overrides.json"
+    private const val MISSING = "<missing>"
+    private val json = Json { prettyPrint = true; encodeDefaults = true; ignoreUnknownKeys = true }
+
+    fun reconcile(
+        instanceDir: Path,
+        toml: JarletToml,
+        templateRoot: Path? = null,
+    ): List<ConfigurationReconcileResult> {
+        if (toml.config.isEmpty()) return emptyList()
+        val stateFile = ServerLayout.forInstance(instanceDir).stateDir.resolve(STATE_FILENAME)
+        Files.createDirectories(stateFile.parent)
+        val state = readState(stateFile).associateBy { it.path }.toMutableMap()
+        val results = toml.config.toSortedMap().map { (relative, overrides) ->
+            reconcileFile(instanceDir, relative, overrides, templateRoot, state[relative]).also {
+                if (it.result.warning == null) state[relative] = it.state
+            }.result
+        }
+        writeState(stateFile, state.values.sortedBy { it.path })
+        return results
+    }
+
+    private data class FileResult(val result: ConfigurationReconcileResult, val state: ManagedConfigurationFile)
+
+    private fun reconcileFile(
+        instanceDir: Path,
+        relative: String,
+        overrides: Map<String, Any?>,
+        templateRoot: Path?,
+        previous: ManagedConfigurationFile?,
+    ): FileResult {
+        val target = safeTarget(instanceDir, relative)
+        val source = when {
+            Files.isRegularFile(target) -> target
+            templateRoot != null && Files.isRegularFile(templateRoot.resolve(relative).normalize()) -> templateRoot.resolve(relative).normalize()
+            else -> extractPluginDefault(instanceDir, relative, target)
+        }
+        if (source == null) {
+            val message = "No configuration source found for $relative; skipping declared overrides"
+            Log.warn(message)
+            return FileResult(ConfigurationReconcileResult(target, false, true, message), previous ?: emptyState(relative, overrides))
+        }
+        if (source != target) {
+            Files.createDirectories(target.parent)
+            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING)
+        }
+
+        val bytes = Files.readAllBytes(target)
+        val fileHash = sha256(bytes)
+        val flattened = flatten(overrides).mapValues { (_, value) ->
+            if (extension(target) == "properties") scalarString(value) else value
+        }
+        val desiredHash = sha256(canonical(flattened).toByteArray())
+        if (previous != null && previous.appliedHash == fileHash && previous.desiredHash == desiredHash) {
+            Log.debug("Skipping unchanged configuration $relative")
+            return FileResult(ConfigurationReconcileResult(target, false, true), previous)
+        }
+
+        val document = parse(target, bytes)
+        val current = flattened.mapValues { (path, _) -> getPath(document, path) }
+        if (previous != null && previous.appliedHash != fileHash) {
+            val externallyChanged = previous.applied.any { (path, applied) ->
+                current[path] != null && current[path] != applied
+            }
+            if (externallyChanged) {
+                val message = "Managed values in $relative changed outside Jarlet; preserving administrator changes"
+                Log.warn(message)
+                return FileResult(
+                    ConfigurationReconcileResult(target, false, false, message),
+                    previous.copy(appliedHash = fileHash),
+                )
+            }
+        }
+
+        val original = previous?.original?.toMutableMap() ?: mutableMapOf()
+        val originalPresent = previous?.originalPresent?.toMutableSet() ?: mutableSetOf()
+        for ((path, _) in flattened) {
+            if (!original.containsKey(path)) {
+                getPath(document, path)?.let {
+                    original[path] = it
+                    originalPresent += path
+                } ?: run { original[path] = JsonNull }
+            }
+        }
+        flattened.forEach { (path, value) -> setPath(document, path, value) }
+        val output = serialize(target, document)
+        atomicWrite(target, output)
+        val applied = flattened.mapValues { (_, value) -> toJson(value) }
+        return FileResult(
+            ConfigurationReconcileResult(target, true, false),
+            ManagedConfigurationFile(relative, sha256(output), desiredHash, original, originalPresent, applied),
+        )
+    }
+
+    private fun emptyState(relative: String, overrides: Map<String, Any?>) = ManagedConfigurationFile(
+        relative, "", sha256(canonical(flatten(overrides)).toByteArray()), applied = emptyMap(),
+    )
+
+    private fun readState(path: Path): List<ManagedConfigurationFile> = try {
+        if (Files.isRegularFile(path)) json.decodeFromString<ConfigurationState>(Files.readString(path)).files else emptyList()
+    } catch (_: Exception) { emptyList() }
+
+    private fun writeState(path: Path, files: List<ManagedConfigurationFile>) {
+        val tmp = Files.createTempFile(path.parent, ".${path.fileName}", ".tmp")
+        try {
+            Files.writeString(tmp, json.encodeToString(ConfigurationState(files)))
+            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
+        } finally { Files.deleteIfExists(tmp) }
+    }
+
+    private fun safeTarget(root: Path, relative: String): Path {
+        val target = root.resolve(relative).normalize()
+        if (!target.startsWith(root.normalize()) || relative.startsWith("/") || relative.contains("\\")) {
+            throw IllegalArgumentException("Configuration path escapes the instance: $relative")
+        }
+        return target
+    }
+
+    private fun extractPluginDefault(instanceDir: Path, relative: String, target: Path): Path? {
+        val parts = relative.replace('\\', '/').split('/')
+        if (parts.size < 3 || parts[0] != "plugins") return null
+        val plugin = parts[1]
+        val packageDir = ServerLayout.forInstance(instanceDir).packagePluginsDir
+        val jar = Files.list(packageDir).use { paths ->
+            paths.filter { it.fileName.toString().endsWith(".jar") && it.fileName.toString().substringBeforeLast('.').equals(plugin, true) }
+                .findFirst().orElse(null)
+        } ?: return null
+        val entryNames = listOf(parts.drop(2).joinToString("/"), "config.yml", "config.yaml", "configs/config.yml")
+        ZipFile(jar.toFile()).use { zip ->
+            val entry = entryNames.asSequence().mapNotNull { zip.getEntry(it) }.firstOrNull() ?: return null
+            Files.createDirectories(target.parent)
+            zip.getInputStream(entry).use { input -> Files.write(target, input.readAllBytes()) }
+        }
+        return target
+    }
+
+    private fun parse(path: Path, bytes: ByteArray): MutableMap<String, Any?> = when (extension(path)) {
+        "properties" -> Properties().also { it.load(bytes.inputStream()) }.entries.associate { it.key.toString() to it.value.toString() }.toMutableMap()
+        "json" -> fromJson(Json.parseToJsonElement(String(bytes, Charsets.UTF_8))) as MutableMap<String, Any?>
+        "yml", "yaml" -> normalize(Load(LoadSettings.builder().build()).loadFromString(String(bytes, Charsets.UTF_8))) as? MutableMap<String, Any?>
+            ?: mutableMapOf()
+        "toml" -> fromToml(Toml.parse(path))
+        else -> throw IllegalArgumentException("Unsupported configuration format: ${path.fileName}")
+    }
+
+    private fun serialize(path: Path, document: Map<String, Any?>): ByteArray = when (extension(path)) {
+        "properties" -> document.entries.sortedBy { it.key }.joinToString("\n") { "${it.key}=${scalarString(it.value)}" }.plus("\n").toByteArray()
+        "json" -> json.encodeToString(toJson(document)).plus("\n").toByteArray()
+        "yml", "yaml" -> yaml(document).toByteArray()
+        "toml" -> toml(document).toByteArray()
+        else -> error("Unsupported configuration format: ${path.fileName}")
+    }
+
+    private fun extension(path: Path) = path.fileName.toString().substringAfterLast('.', "").lowercase()
+
+    private fun flatten(value: Map<String, Any?>, prefix: String = ""): Map<String, Any?> = buildMap {
+        value.toSortedMap().forEach { (key, child) ->
+            val full = if (prefix.isEmpty()) key else "$prefix.$key"
+            if (child is Map<*, *>) {
+                @Suppress("UNCHECKED_CAST")
+                putAll(flatten(child as Map<String, Any?>, full))
+            } else put(full, child)
+        }
+    }
+
+    private fun getPath(document: Map<String, Any?>, path: String): JsonElement? {
+        var current: Any? = document
+        for (part in path.split('.')) current = (current as? Map<*, *>)?.get(part) ?: return null
+        return toJson(current)
+    }
+
+    private fun setPath(document: MutableMap<String, Any?>, path: String, value: Any?) {
+        val parts = path.split('.')
+        var current = document
+        parts.dropLast(1).forEach { part ->
+            val next = current[part]
+            if (next !is MutableMap<*, *>) {
+                val replacement = mutableMapOf<String, Any?>()
+                current[part] = replacement
+                current = replacement
+            } else {
+                @Suppress("UNCHECKED_CAST")
+                current = next as MutableMap<String, Any?>
+            }
+        }
+        current[parts.last()] = value
+    }
+
+    private fun canonical(values: Map<String, Any?>) = values.toSortedMap().entries.joinToString("\n") { "${it.key}=${json.encodeToString(toJson(it.value))}" }
+
+    private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun toJson(value: Any?): JsonElement = when (value) {
+        null -> JsonNull
+        is JsonElement -> value
+        is Boolean -> JsonPrimitive(value)
+        is Number -> JsonPrimitive(value)
+        is String -> JsonPrimitive(value)
+        is List<*> -> buildJsonArray { value.forEach { add(toJson(it)) } }
+        is Map<*, *> -> buildJsonObject { value.entries.forEach { put(it.key.toString(), toJson(it.value)) } }
+        else -> JsonPrimitive(value.toString())
+    }
+
+    private fun fromJson(value: JsonElement): Any? = when (value) {
+        JsonNull -> null
+        is JsonArray -> value.map(::fromJson)
+        is JsonObject -> value.mapValues { fromJson(it.value) }.toMutableMap()
+        else -> value.jsonPrimitive.longOrNull ?: value.jsonPrimitive.doubleOrNull ?: value.jsonPrimitive.booleanOrNull ?: value.jsonPrimitive.content
+    }
+
+    private fun fromToml(table: TomlTable): MutableMap<String, Any?> = table.keySet().associateWith { key -> fromTomlValue(table.get(key)) }.toMutableMap()
+
+    private fun fromTomlValue(value: Any?): Any? = when (value) {
+        is TomlTable -> fromToml(value)
+        is TomlArray -> (0 until value.size()).map { fromTomlValue(value.get(it)) }
+        else -> value
+    }
+
+    private fun normalize(value: Any?): Any? = when (value) {
+        is Map<*, *> -> value.entries.associate { it.key.toString() to normalize(it.value) }.toMutableMap()
+        is List<*> -> value.map(::normalize)
+        else -> value
+    }
+
+    private fun scalarString(value: Any?) = when (value) {
+        null -> ""
+        is Boolean, is Number -> value.toString()
+        else -> value.toString()
+    }
+
+    private fun yaml(document: Map<String, Any?>): String = yamlMap(document, 0)
+    private fun yamlMap(document: Map<String, Any?>, indent: Int): String = buildString {
+        document.toSortedMap().forEach { (key, value) ->
+            val spaces = " ".repeat(indent)
+            if (value is Map<*, *>) {
+                appendLine("$spaces$key:")
+                @Suppress("UNCHECKED_CAST")
+                append(yamlMap(value as Map<String, Any?>, indent + 2))
+            } else if (value is List<*>) {
+                appendLine("$spaces$key:")
+                value.forEach { appendLine("${" ".repeat(indent + 2)}- ${yamlScalar(it)}") }
+            } else appendLine("$spaces$key: ${yamlScalar(value)}")
+        }
+    }
+
+    private fun yamlScalar(value: Any?) = when (value) {
+        null -> "null"
+        is String -> if (value.matches(Regex("[A-Za-z0-9_./:@+-]+"))) value else "\"${value.replace("\"", "\\\"")}\""
+        else -> value.toString()
+    }
+
+    private fun toml(document: Map<String, Any?>): String = buildString {
+        document.filterValues { it !is Map<*, *> }.toSortedMap().forEach { (key, value) -> appendLine("$key = ${tomlScalar(value)}") }
+        document.filterValues { it is Map<*, *> }.forEach { (key, value) ->
+            appendLine("[$key]")
+            @Suppress("UNCHECKED_CAST")
+            append(toml(value as Map<String, Any?>))
+        }
+    }
+
+    private fun tomlScalar(value: Any?): String = when (value) {
+        is String -> "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+        is List<*> -> value.joinToString(prefix = "[", postfix = "]") { item -> tomlScalar(item) }
+        else -> value.toString()
+    }
+
+    private fun atomicWrite(path: Path, bytes: ByteArray) {
+        val tmp = Files.createTempFile(path.parent, ".${path.fileName}", ".tmp")
+        try {
+            Files.write(tmp, bytes)
+            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
+        } finally { Files.deleteIfExists(tmp) }
+    }
+}
