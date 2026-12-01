@@ -62,20 +62,31 @@ object ConfigurationOverrideService {
         toml: JarletToml,
         templateRoot: Path? = null,
     ): List<ConfigurationReconcileResult> {
-        if (toml.config.isEmpty()) return emptyList()
         val stateFile = ServerLayout.forInstance(instanceDir).stateDir.resolve(STATE_FILENAME)
+        if (!Files.isRegularFile(stateFile) && toml.config.isEmpty()) return emptyList()
         Files.createDirectories(stateFile.parent)
         val state = readState(stateFile).associateBy { it.path }.toMutableMap()
         val results = toml.config.toSortedMap().map { (relative, overrides) ->
             reconcileFile(instanceDir, relative, overrides, templateRoot, state[relative]).also {
                 if (it.result.warning == null) state[relative] = it.state
             }.result
+        }.toMutableList()
+
+        val removed = state.keys.filter { it !in toml.config.keys }.sorted()
+        for (relative in removed) {
+            val previous = state.getValue(relative)
+            val deactivation = deactivateFile(instanceDir, previous)
+            results += deactivation.result
+            if (deactivation.removeState) state.remove(relative)
         }
-        writeState(stateFile, state.values.sortedBy { it.path })
+
+        if (state.isEmpty()) Files.deleteIfExists(stateFile)
+        else writeState(stateFile, state.values.sortedBy { it.path })
         return results
     }
 
     private data class FileResult(val result: ConfigurationReconcileResult, val state: ManagedConfigurationFile)
+    private data class DeactivationResult(val result: ConfigurationReconcileResult, val removeState: Boolean)
 
     private fun reconcileFile(
         instanceDir: Path,
@@ -115,13 +126,19 @@ object ConfigurationOverrideService {
         val current = flattened.mapValues { (path, _) -> getPath(document, path) }
         if (previous != null && previous.appliedHash != fileHash) {
             val externallyChanged = previous.applied.any { (path, applied) ->
-                current[path] != null && current[path] != applied
+                current[path] != applied
             }
             if (externallyChanged) {
                 val message = "Managed values in $relative changed outside Jarlet; preserving administrator changes"
                 Log.warn(message)
                 return FileResult(
                     ConfigurationReconcileResult(target, false, false, message),
+                    previous.copy(appliedHash = fileHash),
+                )
+            }
+            if (previous.desiredHash == desiredHash) {
+                return FileResult(
+                    ConfigurationReconcileResult(target, false, true),
                     previous.copy(appliedHash = fileHash),
                 )
             }
@@ -150,6 +167,46 @@ object ConfigurationOverrideService {
     private fun emptyState(relative: String, overrides: Map<String, Any?>) = ManagedConfigurationFile(
         relative, "", sha256(canonical(flatten(overrides)).toByteArray()), applied = emptyMap(),
     )
+
+    private fun deactivateFile(instanceDir: Path, previous: ManagedConfigurationFile): DeactivationResult {
+        val target = safeTarget(instanceDir, previous.path)
+        if (!Files.isRegularFile(target)) {
+            return DeactivationResult(ConfigurationReconcileResult(target, false, true), removeState = true)
+        }
+
+        val document = try {
+            parse(target, Files.readAllBytes(target))
+        } catch (exception: Exception) {
+            val message = "Could not restore removed configuration overrides in ${previous.path}: ${exception.message}"
+            Log.warn(message)
+            return DeactivationResult(ConfigurationReconcileResult(target, false, false, message), removeState = false)
+        }
+
+        var changed = false
+        var externallyChanged = false
+        previous.applied.forEach { (path, applied) ->
+            val current = getPath(document, path)
+            if (current != applied) {
+                externallyChanged = true
+                return@forEach
+            }
+
+            if (path in previous.originalPresent) {
+                setPath(document, path, fromJson(previous.original[path] ?: JsonNull))
+            } else {
+                deletePath(document, path)
+            }
+            changed = true
+        }
+
+        if (externallyChanged) {
+            val message = "Managed values in removed configuration ${previous.path} changed outside Jarlet; preserving administrator changes"
+            Log.warn(message)
+            return DeactivationResult(ConfigurationReconcileResult(target, false, false, message), removeState = true)
+        }
+        if (changed) atomicWrite(target, serialize(target, document))
+        return DeactivationResult(ConfigurationReconcileResult(target, changed, !changed), removeState = true)
+    }
 
     private fun readState(path: Path): List<ManagedConfigurationFile> = try {
         if (Files.isRegularFile(path)) json.decodeFromString<ConfigurationState>(Files.readString(path)).files else emptyList()
@@ -239,6 +296,29 @@ object ConfigurationOverrideService {
             }
         }
         current[parts.last()] = value
+    }
+
+    private fun deletePath(document: MutableMap<String, Any?>, path: String) {
+        val parts = path.split('.')
+        if (parts.size == 1) {
+            document.remove(parts.single())
+            return
+        }
+        val parents = mutableListOf<MutableMap<String, Any?>>()
+        var current = document
+        for (part in parts.dropLast(1)) {
+            val next = current[part] as? MutableMap<*, *> ?: return
+            @Suppress("UNCHECKED_CAST")
+            current = next as MutableMap<String, Any?>
+            parents += current
+        }
+        current.remove(parts.last())
+        for (index in parents.indices.reversed()) {
+            val map = parents[index]
+            if (map.isNotEmpty()) break
+            val parent = if (index == 0) document else parents[index - 1]
+            parent.entries.removeIf { it.value === map }
+        }
     }
 
     private fun canonical(values: Map<String, Any?>) = values.toSortedMap().entries.joinToString("\n") { "${it.key}=${json.encodeToString(toJson(it.value))}" }

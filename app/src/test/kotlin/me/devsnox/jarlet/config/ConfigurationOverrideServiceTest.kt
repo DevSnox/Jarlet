@@ -109,6 +109,53 @@ class ConfigurationOverrideServiceTest {
     }
 
     @Test
+    fun `does not rewrite when only unrelated file content changes`() {
+        val file = instance.resolve("config/server.properties")
+        Files.createDirectories(file.parent)
+        Files.writeString(file, "motd=Original\nunchanged=true\n")
+        val toml = configToml(mapOf("config/server.properties" to mapOf("motd" to "Jarlet")))
+
+        ConfigurationOverrideService.reconcile(instance, toml)
+        Files.writeString(file, "# administrator comment\nmotd=Jarlet\nunchanged=false\n")
+        val before = Files.readAllBytes(file)
+        val result = ConfigurationOverrideService.reconcile(instance, toml)
+
+        assertTrue(result.single().skipped)
+        assertTrue(Files.readAllBytes(file).contentEquals(before))
+    }
+
+    @Test
+    fun `removing an override restores its original value`() {
+        val file = instance.resolve("config/server.properties")
+        Files.createDirectories(file.parent)
+        Files.writeString(file, "motd=Original\n")
+        val active = configToml(mapOf("config/server.properties" to mapOf("motd" to "Jarlet")))
+
+        ConfigurationOverrideService.reconcile(instance, active)
+        val result = ConfigurationOverrideService.reconcile(instance, configToml(emptyMap()))
+
+        assertTrue(result.single().applied)
+        assertEquals("motd=Original\n", Files.readString(file))
+        assertFalse(Files.exists(instance.resolve(".jarlet/state/config-overrides.json")))
+    }
+
+    @Test
+    fun `removing an override preserves an administrator change`() {
+        val file = instance.resolve("config/server.properties")
+        Files.createDirectories(file.parent)
+        Files.writeString(file, "motd=Original\n")
+        val active = configToml(mapOf("config/server.properties" to mapOf("motd" to "Jarlet")))
+
+        ConfigurationOverrideService.reconcile(instance, active)
+        Files.writeString(file, "motd=Administrator\n")
+        val result = ConfigurationOverrideService.reconcile(instance, configToml(emptyMap()))
+
+        assertFalse(result.single().applied)
+        assertTrue(result.single().warning!!.contains("changed outside Jarlet"))
+        assertEquals("motd=Administrator\n", Files.readString(file))
+    }
+
+    @Test
     fun `reads configuration override tables from jarlet toml`() {
         val manifest = instance.resolve("jarlet.toml")
         Files.writeString(

@@ -6,6 +6,7 @@ import java.nio.file.Path
 import me.devsnox.jarlet.Log
 import me.devsnox.jarlet.adapter.server.ServerSoftwareAdapters
 import me.devsnox.jarlet.config.InstalledServer
+import me.devsnox.jarlet.config.ConfigurationOverrideService
 import me.devsnox.jarlet.config.JarletToml
 import me.devsnox.jarlet.config.ServerStateStore
 import me.devsnox.jarlet.config.SysConfig
@@ -62,7 +63,15 @@ object ServerService {
     )
 
     /** Materializes a new server instance directory from a template. See [ServerSetup.ensure]. */
-    internal fun setup(name: String, templateFile: String?): ServerSetup.Result = ServerSetup.ensure(name, templateFile)
+    internal fun setup(name: String, templateFile: String?): ServerSetup.Result {
+        val result = ServerSetup.ensure(name, templateFile)
+        ConfigurationOverrideService.reconcile(
+            result.serverDir,
+            result.toml,
+            templateFile?.let { java.nio.file.Paths.get(it).toAbsolutePath().normalize().parent },
+        )
+        return result
+    }
 
     /** Reconciles only the declared server package; runtime settings are untouched. */
     fun reconcilePackage(name: String): ServerPackageReconcileResult {
@@ -180,6 +189,12 @@ object ServerService {
                 Log.info("""Failed to check/resolve dependencies for "${entry.id}" (${entry.source}): ${e.message}, continuing""")
             }
         }
+
+        ConfigurationOverrideService.reconcile(
+            serverDir,
+            currentToml,
+            templateFile?.let { java.nio.file.Paths.get(it).toAbsolutePath().normalize().parent },
+        )
 
         val pidFile = layout.pidFile
 
