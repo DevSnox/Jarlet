@@ -66,6 +66,10 @@ object ConfigurationOverrideService {
     private const val MISSING = "<missing>"
     private val json = Json { prettyPrint = true; encodeDefaults = true; ignoreUnknownKeys = true }
 
+    /** Read-only structured view used by template inspection frontends. */
+    internal fun readForInspection(path: Path): MutableMap<String, Any?> =
+        parse(path, Files.readAllBytes(path))
+
     fun reconcile(
         instanceDir: Path,
         toml: JarletToml,
