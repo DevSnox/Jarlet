@@ -1,6 +1,7 @@
 package me.devsnox.jarlet.command
 
 import com.github.ajalt.clikt.testing.test
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -55,6 +56,34 @@ class ListCommandTest : CommandTestSupport() {
 
         assertEquals(0, result.statusCode)
         assertTrue(result.stdout.contains("No plugins declared"), "got: ${result.stdout}")
+    }
+
+    @Test
+    fun `lists plugins declared by enabled components`() {
+        val tomlFile = writeServerToml(
+            "myserver",
+            defaultToml().copy(
+                components = mapOf("economy" to JarletToml.ComponentRef("components/economy")),
+            ),
+        )
+        val componentDir = Files.createDirectories(tomlFile.parent.resolve("components/economy"))
+        Files.writeString(
+            componentDir.resolve("component.toml"),
+            """
+                [component]
+                [[plugins]]
+                source = "hangar"
+                id = "Vault"
+                [plugins.policy]
+                pin = "1.0.0"
+            """.trimIndent(),
+        )
+
+        val result = Jarlet().test(listOf("plugin", "list", "myserver"))
+
+        assertEquals(0, result.statusCode)
+        assertTrue(result.stdout.contains("Vault"), "got: ${result.stdout}")
+        assertTrue(result.stdout.contains("pin: 1.0.0"), "got: ${result.stdout}")
     }
 
     @Test

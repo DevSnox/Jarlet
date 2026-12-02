@@ -22,6 +22,7 @@ data class JarletToml(
     val server: Server,
     val plugins: List<Plugin> = emptyList(),
     val config: Map<String, Map<String, Any?>> = emptyMap(),
+    val components: Map<String, ComponentRef> = emptyMap(),
 ) {
     data class Template(
         val name: String,
@@ -73,6 +74,11 @@ data class JarletToml(
         val pin: String? = null,
         val track: String? = null,
         val channel: String? = null,
+    )
+
+    data class ComponentRef(
+        val path: String,
+        val enabled: Boolean = true,
     )
 
     companion object {
@@ -137,7 +143,27 @@ data class JarletToml(
                 }
             }
 
-            return JarletToml(template = template, server = server, plugins = plugins, config = config)
+            val components = buildMap {
+                val componentsTable = root.getTable("components")
+                if (componentsTable != null) {
+                    for (name in componentsTable.keySet()) {
+                        when (val value = componentsTable.get(listOf(name))) {
+                            is String -> put(name, ComponentRef(value))
+                            is TomlTable -> put(
+                                name,
+                                ComponentRef(
+                                    path = value.getString("path")
+                                        ?: throw IllegalArgumentException("$path component '$name' is missing path"),
+                                    enabled = value.getBoolean("enabled") ?: true,
+                                ),
+                            )
+                            else -> throw IllegalArgumentException("$path has an invalid component '$name'")
+                        }
+                    }
+                }
+            }
+
+            return JarletToml(template = template, server = server, plugins = plugins, config = config, components = components)
         }
 
         private fun tomlValue(value: Any?): Any? = when (value) {
@@ -212,6 +238,15 @@ fun JarletToml.write(path: Path) {
         for ((file, values) in config.toSortedMap()) {
             appendLine()
             writeConfigTable(this, listOf(file), values)
+        }
+
+        if (components.isNotEmpty()) {
+            appendLine()
+            appendLine("[components]")
+            for ((name, component) in components.toSortedMap()) {
+                if (component.enabled) appendLine("$name = ${tomlString(component.path)}")
+                else appendLine("$name = { path = ${tomlString(component.path)}, enabled = false }")
+            }
         }
     }
     Files.writeString(path, text)

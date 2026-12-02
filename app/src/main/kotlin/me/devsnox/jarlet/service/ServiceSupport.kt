@@ -3,6 +3,7 @@ package me.devsnox.jarlet.service
 import java.nio.file.Files
 import java.nio.file.Path
 import me.devsnox.jarlet.config.JarletToml
+import me.devsnox.jarlet.config.ComponentResolver
 import me.devsnox.jarlet.server.ServerPaths
 
 /**
@@ -41,6 +42,16 @@ internal fun resolveServerToml(name: String?): ServerTomlContext {
     }
 
     return ServerTomlContext(serverDir, tomlFile, toml)
+}
+
+/**
+ * Loads the effective manifest for read-only operations. Component paths are
+ * always interpreted relative to the root jarlet.toml, never the caller's
+ * working directory or the component directory.
+ */
+internal fun resolveEffectiveServerToml(name: String?): ServerTomlContext {
+    val context = resolveServerToml(name)
+    return context.copy(toml = ComponentResolver.resolve(context.tomlFile, context.toml))
 }
 
 private fun noJarletMessage(): String =

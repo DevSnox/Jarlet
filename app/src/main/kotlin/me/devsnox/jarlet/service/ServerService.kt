@@ -7,6 +7,7 @@ import me.devsnox.jarlet.Log
 import me.devsnox.jarlet.adapter.server.ServerSoftwareAdapters
 import me.devsnox.jarlet.config.InstalledServer
 import me.devsnox.jarlet.config.ConfigurationOverrideService
+import me.devsnox.jarlet.config.ComponentResolver
 import me.devsnox.jarlet.config.JarletToml
 import me.devsnox.jarlet.config.ServerStateStore
 import me.devsnox.jarlet.config.SysConfig
@@ -65,12 +66,20 @@ object ServerService {
     /** Materializes a new server instance directory from a template. See [ServerSetup.ensure]. */
     internal fun setup(name: String, templateFile: String?): ServerSetup.Result {
         val result = ServerSetup.ensure(name, templateFile)
+        templateFile?.let {
+            ComponentResolver.copyComponentDirectories(
+                java.nio.file.Paths.get(it), result.serverDir, result.toml,
+            )
+        }
+        val resolvedToml = ComponentResolver.resolve(
+            result.serverDir.resolve(ServerPaths.templateFilename()), result.toml,
+        )
         ConfigurationOverrideService.reconcile(
             result.serverDir,
-            result.toml,
+            resolvedToml,
             templateFile?.let { java.nio.file.Paths.get(it).toAbsolutePath().normalize().parent },
         )
-        return result
+        return result.copy(toml = resolvedToml)
     }
 
     /** Reconciles only the declared server package; runtime settings are untouched. */
@@ -81,7 +90,8 @@ object ServerService {
         if (!Files.isRegularFile(config)) {
             throw JarletServiceException.NotFound("$config does not exist")
         }
-        val toml = ServerSetup.readToml(config)
+        val rootToml = ServerSetup.readToml(config)
+        val toml = ComponentResolver.resolve(config, rootToml)
         val server = toml.server
         val adapter = ServerSoftwareAdapters.find(server.packageInfo.name)
         val layout = ServerLayout.forInstance(serverDir)
@@ -128,7 +138,7 @@ object ServerService {
             ServerSetup.ensure(name, templateFile)
         }
 
-        val toml = ServerSetup.readToml(config)
+        val toml = ComponentResolver.resolve(config, ServerSetup.readToml(config))
         val server = toml.server
 
         if (!MEMORY_PATTERN.matches(server.runtime.memory)) {

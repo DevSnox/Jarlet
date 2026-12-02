@@ -83,7 +83,7 @@ object PluginService {
             throw JarletServiceException.InvalidInput("--page must be a positive integer")
         }
 
-        val (serverDir, _, toml) = resolveServerToml(name)
+        val (serverDir, _, toml) = resolveEffectiveServerToml(name)
         val declared = toml.plugins
         val installed = PluginStateStore.readAll(serverDir)
 

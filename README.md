@@ -119,6 +119,16 @@ starting-balance = 100
 
 Jarlet uses an existing instance file first, then an explicit template file, then a conventional configuration bundled in the plugin JAR. If no source exists, it skips the override with a warning. It preserves unrelated values, records hashes and original managed values under `.jarlet/state/`, and avoids rewriting unchanged files.
 
+Local components are declared by folder in the template. Components are enabled by default, can depend on other components, and are resolved on every start:
+
+```toml
+[components]
+economy = "./components/economy"
+christmas = { path = "./components/christmas", enabled = false }
+```
+
+Each component folder contains a `component.toml`; `config` declarations and plugin declarations are resolved relative to the component folder. Component `priority` defaults to `0`; higher-priority configuration values win, while equal-priority conflicts fail.
+
 Paper and Velocity packages are downloaded through the shared PaperMC
 repository adapter. Paper versions refer to Minecraft versions, while
 Velocity versions refer to the Velocity release itself:
