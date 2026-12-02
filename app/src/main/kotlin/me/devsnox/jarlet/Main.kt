@@ -23,6 +23,7 @@ import me.devsnox.jarlet.command.SetupCommand
 import me.devsnox.jarlet.command.StartCommand
 import me.devsnox.jarlet.command.StopCommand
 import me.devsnox.jarlet.command.TrackCommand
+import me.devsnox.jarlet.command.LspCommand
 
 /** Root command: dispatches to the server lifecycle and plugin subcommands. */
 class Jarlet : CliktCommand(name = "jarlet") {
@@ -36,7 +37,7 @@ class Jarlet : CliktCommand(name = "jarlet") {
             names = setOf("--version", "-v"),
             message = { SelfUpdateChecker.versionMessage(it) },
         )
-        subcommands(CopyCommand(), CopyEnvironmentCommand(), EnvironmentCommand(), InstallCommand(), SetupCommand(), StartCommand(), StopCommand(), TrackCommand(), PluginCommand())
+        subcommands(CopyCommand(), CopyEnvironmentCommand(), EnvironmentCommand(), InstallCommand(), SetupCommand(), StartCommand(), StopCommand(), TrackCommand(), PluginCommand(), LspCommand())
 
         // Mordant's default Terminal() auto-detects the terminal width, which
         // resolves to 0 (or otherwise fails) under the GraalVM native-image
