@@ -1,0 +1,10 @@
+id = "jarlet-lsp"
+name = "Jarlet LSP"
+version = "0.1.0"
+description = "Jarlet template diagnostics and completion for Zed"
+authors = ["Jarlet"]
+schema_version = 1
+
+[language_servers.jarlet]
+name = "Jarlet"
+languages = ["TOML"]

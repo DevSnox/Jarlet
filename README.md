@@ -61,6 +61,7 @@ jarlet plugin track [name] <identifier> [--pin <version> | --channel <name> | --
 
 jarlet track [name] [--pin <version> | --channel <name> | --track minor|patch]
                                             Change a server's update policy
+jarlet lsp                                  Run the lightweight stdio language server
 jarlet copy <source> <target> <selector>...  Copy selected packages or worlds
 jarlet copy-environment <source> <target> <selector>...
                                             Copy matching instances between environments
@@ -207,6 +208,10 @@ Explore every command:
 jarlet --help
 jarlet plugin --help
 ```
+
+For editor integration, configure the language server command as `jarlet lsp`.
+Tombi remains responsible for standard TOML syntax and formatting; Jarlet adds
+component-aware template diagnostics and configuration-file completion.
 
 ---
 
