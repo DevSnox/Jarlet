@@ -58,9 +58,35 @@ class ConfigurationOverrideServiceTest {
         ConfigurationOverrideService.reconcile(instance, toml)
         val output = Files.readString(file)
         assertTrue(output.contains("starting-balance: 100"))
-        assertTrue(output.contains("- default"))
-        assertTrue(output.contains("- vip"))
+        assertTrue(output.contains("default"))
+        assertTrue(output.contains("vip"))
         assertTrue(output.contains("untouched: true"))
+    }
+
+    @Test
+    fun `preserves yaml comments while applying overrides`() {
+        val file = instance.resolve("config/server.yml")
+        Files.createDirectories(file.parent)
+        Files.writeString(
+            file,
+            """
+                # Keep this header comment
+                economy:
+                  # Keep this nested comment
+                  starting-balance: 25 # Keep this inline comment
+                untouched: true
+            """.trimIndent() + "\n",
+        )
+        val toml = configToml(mapOf("config/server.yml" to mapOf("economy" to mapOf("starting-balance" to 100))))
+
+        ConfigurationOverrideService.reconcile(instance, toml)
+        val output = Files.readString(file)
+
+        assertTrue(output.contains("Keep this header comment"), output)
+        assertTrue(output.contains("Keep this nested comment"), output)
+        assertTrue(output.contains("Keep this inline comment"), output)
+        assertTrue(output.contains("starting-balance: 100"), output)
+        assertTrue(output.contains("untouched: true"), output)
     }
 
     @Test

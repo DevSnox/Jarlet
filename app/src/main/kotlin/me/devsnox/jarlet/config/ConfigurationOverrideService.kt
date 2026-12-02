@@ -27,6 +27,15 @@ import me.devsnox.jarlet.Log
 import me.devsnox.jarlet.server.ServerLayout
 import org.snakeyaml.engine.v2.api.Load
 import org.snakeyaml.engine.v2.api.LoadSettings
+import org.snakeyaml.engine.v2.api.Dump
+import org.snakeyaml.engine.v2.api.DumpSettings
+import org.snakeyaml.engine.v2.api.lowlevel.Compose
+import org.snakeyaml.engine.v2.common.FlowStyle
+import org.snakeyaml.engine.v2.nodes.MappingNode
+import org.snakeyaml.engine.v2.nodes.Node
+import org.snakeyaml.engine.v2.nodes.NodeTuple
+import org.snakeyaml.engine.v2.nodes.ScalarNode
+import org.snakeyaml.engine.v2.representer.StandardRepresenter
 import org.tomlj.Toml
 import org.tomlj.TomlArray
 import org.tomlj.TomlTable
@@ -123,6 +132,7 @@ object ConfigurationOverrideService {
         }
 
         val document = parse(target, bytes)
+        val yamlNode = composeYaml(target, bytes)
         val current = flattened.mapValues { (path, _) -> getPath(document, path) }
         if (previous != null && previous.appliedHash != fileHash) {
             val externallyChanged = previous.applied.any { (path, applied) ->
@@ -154,8 +164,11 @@ object ConfigurationOverrideService {
                 } ?: run { original[path] = JsonNull }
             }
         }
-        flattened.forEach { (path, value) -> setPath(document, path, value) }
-        val output = serialize(target, document)
+        flattened.forEach { (path, value) ->
+            setPath(document, path, value)
+            if (yamlNode != null) setYamlPath(yamlNode, path, value)
+        }
+        val output = serialize(target, document, yamlNode)
         atomicWrite(target, output)
         val applied = flattened.mapValues { (_, value) -> toJson(value) }
         return FileResult(
@@ -174,14 +187,16 @@ object ConfigurationOverrideService {
             return DeactivationResult(ConfigurationReconcileResult(target, false, true), removeState = true)
         }
 
+        val bytes = Files.readAllBytes(target)
         val document = try {
-            parse(target, Files.readAllBytes(target))
+            parse(target, bytes)
         } catch (exception: Exception) {
             val message = "Could not restore removed configuration overrides in ${previous.path}: ${exception.message}"
             Log.warn(message)
             return DeactivationResult(ConfigurationReconcileResult(target, false, false, message), removeState = false)
         }
 
+        val yamlNode = composeYaml(target, bytes)
         var changed = false
         var externallyChanged = false
         previous.applied.forEach { (path, applied) ->
@@ -192,9 +207,12 @@ object ConfigurationOverrideService {
             }
 
             if (path in previous.originalPresent) {
-                setPath(document, path, fromJson(previous.original[path] ?: JsonNull))
+                val value = fromJson(previous.original[path] ?: JsonNull)
+                setPath(document, path, value)
+                if (yamlNode != null) setYamlPath(yamlNode, path, value)
             } else {
                 deletePath(document, path)
+                if (yamlNode != null) deleteYamlPath(yamlNode, path)
             }
             changed = true
         }
@@ -204,7 +222,7 @@ object ConfigurationOverrideService {
             Log.warn(message)
             return DeactivationResult(ConfigurationReconcileResult(target, false, false, message), removeState = true)
         }
-        if (changed) atomicWrite(target, serialize(target, document))
+        if (changed) atomicWrite(target, serialize(target, document, yamlNode))
         return DeactivationResult(ConfigurationReconcileResult(target, changed, !changed), removeState = true)
     }
 
@@ -255,10 +273,16 @@ object ConfigurationOverrideService {
         else -> throw IllegalArgumentException("Unsupported configuration format: ${path.fileName}")
     }
 
-    private fun serialize(path: Path, document: Map<String, Any?>): ByteArray = when (extension(path)) {
+    private fun serialize(path: Path, document: Map<String, Any?>, yamlNode: Node? = null): ByteArray = when (extension(path)) {
         "properties" -> document.entries.sortedBy { it.key }.joinToString("\n") { "${it.key}=${scalarString(it.value)}" }.plus("\n").toByteArray()
         "json" -> json.encodeToString(toJson(document)).plus("\n").toByteArray()
-        "yml", "yaml" -> yaml(document).toByteArray()
+        "yml", "yaml" -> if (yamlNode != null) {
+            Dump(DumpSettings.builder().setDumpComments(true).build()).let { dump ->
+                val writer = StringBuilderWriter()
+                dump.dumpNode(yamlNode, writer)
+                writer.toString().toByteArray()
+            }
+        } else yaml(document).toByteArray()
         "toml" -> toml(document).toByteArray()
         else -> error("Unsupported configuration format: ${path.fileName}")
     }
@@ -382,6 +406,77 @@ object ConfigurationOverrideService {
         null -> "null"
         is String -> if (value.matches(Regex("[A-Za-z0-9_./:@+-]+"))) value else "\"${value.replace("\"", "\\\"")}\""
         else -> value.toString()
+    }
+
+    private val yamlLoadSettings = LoadSettings.builder().setParseComments(true).build()
+    private val yamlDumpSettings = DumpSettings.builder().setDumpComments(true).build()
+    private val yamlRepresenter = StandardRepresenter(yamlDumpSettings)
+
+    private fun composeYaml(path: Path, bytes: ByteArray): Node? {
+        if (extension(path) != "yml" && extension(path) != "yaml") return null
+        return Compose(yamlLoadSettings).composeString(String(bytes, Charsets.UTF_8)).orElse(null)
+    }
+
+    private fun setYamlPath(root: Node, path: String, value: Any?) {
+        val parts = path.split('.')
+        var current = root as? MappingNode ?: return
+        parts.forEachIndexed { index, part ->
+            val entry = current.getValue().firstOrNull { (it.keyNode as? ScalarNode)?.value == part }
+            if (index == parts.lastIndex) {
+                val replacement = yamlRepresenter.represent(value)
+                if (entry == null) {
+                    current.getValue().add(NodeTuple(yamlRepresenter.represent(part), replacement))
+                } else {
+                    copyYamlComments(entry.valueNode, replacement)
+                    current.getValue()[current.getValue().indexOf(entry)] = NodeTuple(entry.keyNode, replacement)
+                }
+            } else {
+                if (entry == null) {
+                    val child = MappingNode(org.snakeyaml.engine.v2.nodes.Tag.MAP, emptyList(), FlowStyle.BLOCK)
+                    current.getValue().add(NodeTuple(yamlRepresenter.represent(part), child))
+                    current = child
+                } else {
+                    val child = entry.valueNode as? MappingNode ?: MappingNode(org.snakeyaml.engine.v2.nodes.Tag.MAP, emptyList(), FlowStyle.BLOCK)
+                    if (child !== entry.valueNode) {
+                        copyYamlComments(entry.valueNode, child)
+                        current.getValue()[current.getValue().indexOf(entry)] = NodeTuple(entry.keyNode, child)
+                    }
+                    current = child
+                }
+            }
+        }
+    }
+
+    private fun deleteYamlPath(root: Node, path: String) {
+        val parts = path.split('.')
+        var current = root as? MappingNode ?: return
+        val parents = mutableListOf<Pair<MappingNode, NodeTuple>>()
+        for ((index, part) in parts.withIndex()) {
+            val entry = current.getValue().firstOrNull { (it.keyNode as? ScalarNode)?.value == part } ?: return
+            if (index == parts.lastIndex) {
+                current.getValue().remove(entry)
+            } else {
+                parents += current to entry
+                current = entry.valueNode as? MappingNode ?: return
+            }
+        }
+        for ((parent, entry) in parents.asReversed()) {
+            val child = entry.valueNode as? MappingNode ?: continue
+            if (child.getValue().isEmpty()) parent.getValue().remove(entry) else break
+        }
+    }
+
+    private fun copyYamlComments(from: Node, to: Node) {
+        to.blockComments = from.blockComments
+        to.inLineComments = from.inLineComments
+        to.endComments = from.endComments
+    }
+
+    private class StringBuilderWriter : org.snakeyaml.engine.v2.api.StreamDataWriter {
+        private val value = StringBuilder()
+        override fun write(str: String) { value.append(str) }
+        override fun write(str: String, off: Int, len: Int) { value.append(str, off, off + len) }
+        override fun toString(): String = value.toString()
     }
 
     private fun toml(document: Map<String, Any?>): String = buildString {
