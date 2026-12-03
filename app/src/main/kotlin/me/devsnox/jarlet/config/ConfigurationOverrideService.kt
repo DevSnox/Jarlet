@@ -70,6 +70,23 @@ object ConfigurationOverrideService {
     internal fun readForInspection(path: Path): MutableMap<String, Any?> =
         parse(path, Files.readAllBytes(path))
 
+    internal data class InspectionValue(
+        val value: Any?,
+        val documentation: String? = null,
+    )
+
+    /** Reads flattened values and YAML comments for editor-facing inspection. */
+    internal fun readForInspectionWithDocumentation(path: Path): Map<String, InspectionValue> {
+        val bytes = Files.readAllBytes(path)
+        val values = flatten(parse(path, bytes))
+        val comments = if (extension(path) == "yml" || extension(path) == "yaml") {
+            runCatching {
+                composeYaml(path, bytes)?.let(::flattenYamlDocumentation).orEmpty()
+            }.getOrDefault(emptyMap())
+        } else emptyMap()
+        return values.toSortedMap().mapValues { (key, value) -> InspectionValue(value, comments[key]) }
+    }
+
     fun reconcile(
         instanceDir: Path,
         toml: JarletToml,
@@ -420,6 +437,32 @@ object ConfigurationOverrideService {
         if (extension(path) != "yml" && extension(path) != "yaml") return null
         return Compose(yamlLoadSettings).composeString(String(bytes, Charsets.UTF_8)).orElse(null)
     }
+
+    private fun flattenYamlDocumentation(root: Node): Map<String, String> = buildMap {
+        fun visit(node: Node, prefix: String) {
+            val mapping = node as? MappingNode ?: return
+            for (entry in mapping.value) {
+                val key = (entry.keyNode as? ScalarNode)?.value ?: continue
+                val path = if (prefix.isEmpty()) key else "$prefix.$key"
+                if (entry.valueNode is MappingNode) {
+                    visit(entry.valueNode, path)
+                } else {
+                    val documentation = (entry.keyNode.comments() + entry.valueNode.comments())
+                        .distinct()
+                        .joinToString("\n")
+                    if (documentation.isNotBlank()) put(path, documentation)
+                }
+            }
+        }
+        visit(root, "")
+    }
+
+    private fun Node.comments(): List<String> =
+        ((blockComments ?: emptyList()) +
+            (inLineComments ?: emptyList()) +
+            (endComments ?: emptyList()))
+            .map { it.value.trim() }
+            .filter { it.isNotEmpty() }
 
     private fun setYamlPath(root: Node, path: String, value: Any?) {
         val parts = path.split('.')

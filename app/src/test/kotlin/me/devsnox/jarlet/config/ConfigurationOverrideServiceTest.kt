@@ -90,6 +90,29 @@ class ConfigurationOverrideServiceTest {
     }
 
     @Test
+    fun `returns yaml comments with inspected configuration keys`() {
+        val file = instance.resolve("config/server.yml")
+        Files.createDirectories(file.parent)
+        Files.writeString(
+            file,
+            """
+                # Whether the server UUID cache should be used.
+                # This enables username-based commands.
+                use-server-uuid-cache: false # Keep the cache disabled
+                untouched: true
+            """.trimIndent() + "\n",
+        )
+
+        val inspected = ConfigurationOverrideService.readForInspectionWithDocumentation(file)
+        val key = inspected.getValue("use-server-uuid-cache")
+
+        assertEquals(false, key.value)
+        assertTrue(key.documentation!!.contains("Whether the server UUID cache should be used."))
+        assertTrue(key.documentation.contains("This enables username-based commands."))
+        assertTrue(key.documentation.contains("Keep the cache disabled"))
+    }
+
+    @Test
     fun `uses explicit template configuration when instance file is missing`() {
         val template = Files.createTempDirectory("jarlet-template-")
         try {

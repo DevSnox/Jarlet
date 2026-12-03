@@ -211,7 +211,17 @@ jarlet plugin --help
 
 For editor integration, configure the language server command as `jarlet lsp`.
 Tombi remains responsible for standard TOML syntax and formatting; Jarlet adds
-component-aware template diagnostics and configuration-file completion.
+component-aware template diagnostics, complete component-declaration completion inside
+`[components]`, and configuration-file completion in both templates and
+components. Inside a `[config."..."]` table it also suggests the existing
+configuration keys and their current values; config-file suggestions appear
+only while entering a `[config."..."]` header. Nested tables such as
+`[config."plugins/Essentials/config.yml".sethome-multiple]` are supported too.
+Manifest sections and fields, including `[[plugins]]`, are completed in both
+templates and components. Inline package policies also complete `pin`,
+`track`, and common `track`/`channel` values.
+For YAML configuration keys, preserved comments are shown as completion
+documentation when available.
 
 ---
 

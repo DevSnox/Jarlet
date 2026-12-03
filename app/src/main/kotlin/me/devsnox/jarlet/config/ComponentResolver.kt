@@ -9,6 +9,7 @@ import me.devsnox.jarlet.service.JarletServiceException
 
 data class ComponentManifest(
     val name: String,
+    val description: String? = null,
     val depends: List<String> = emptyList(),
     val priority: Int = 0,
     val plugins: List<JarletToml.Plugin> = emptyList(),
@@ -64,6 +65,7 @@ object ComponentResolver {
         val component = root.getTable("component")
         val name = component?.getString("name") ?: expectedName
         if (name != expectedName) throw JarletServiceException.InvalidInput("Component manifest name '$name' does not match key '$expectedName'")
+        val description = component?.getString("description")
         val dependsArray = component?.getArray("depends")
         val depends: List<String> = if (dependsArray == null) emptyList() else buildList {
             for (index in 0 until dependsArray.size()) add(dependsArray.get(index) as String)
@@ -82,7 +84,7 @@ object ComponentResolver {
                 ).also { add(it) }
             }
         }
-        return ComponentManifest(name, depends, priority, plugins, readConfig(root))
+        return ComponentManifest(name, description, depends, priority, plugins, readConfig(root))
     }
 
     private fun readConfig(root: org.tomlj.TomlParseResult): Map<String, Map<String, Any?>> = buildMap {
