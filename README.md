@@ -130,6 +130,31 @@ christmas = { path = "./components/christmas", enabled = false }
 
 Each component folder contains a `component.toml`; `config` declarations and plugin declarations are resolved relative to the component folder. Component `priority` defaults to `0`; higher-priority configuration values win, while equal-priority conflicts fail.
 
+Configuration values may reference a per-instance credential without storing
+the secret in the template:
+
+```toml
+[config."config/server.properties"]
+enable-rcon = true
+rcon.password = "${credential:rcon.local.password}"
+```
+
+Create `.jarlet/state/credentials.toml` inside the instance:
+
+```toml
+[rcon.local]
+password = "replace-me"
+
+[sql.economy]
+username = "jarlet"
+password = "replace-me"
+```
+
+Credential selectors resolve when configuration is applied. The credential
+file is instance-local Jarlet state, is not copied with templates/components,
+and must be readable only by the server administrator (`chmod 600
+.jarlet/state/credentials.toml`).
+
 Paper and Velocity packages are downloaded through the shared PaperMC
 repository adapter. Paper versions refer to Minecraft versions, while
 Velocity versions refer to the Velocity release itself:

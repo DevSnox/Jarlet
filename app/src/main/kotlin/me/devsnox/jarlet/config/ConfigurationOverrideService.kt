@@ -115,6 +115,19 @@ object ConfigurationOverrideService {
         return results
     }
 
+    private fun resolveCredentials(instanceDir: Path, value: Any?): Any? = when (value) {
+        is String -> {
+            val match = CREDENTIAL_SELECTOR.matchEntire(value)
+            if (match == null) value
+            else CredentialStore.resolve(instanceDir, match.groupValues[1])
+        }
+        is Map<*, *> -> value.entries.associate { (key, child) ->
+            key.toString() to resolveCredentials(instanceDir, child)
+        }
+        is List<*> -> value.map { resolveCredentials(instanceDir, it) }
+        else -> value
+    }
+
     private data class FileResult(val result: ConfigurationReconcileResult, val state: ManagedConfigurationFile)
     private data class DeactivationResult(val result: ConfigurationReconcileResult, val removeState: Boolean)
 
@@ -141,9 +154,12 @@ object ConfigurationOverrideService {
             Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING)
         }
 
+        @Suppress("UNCHECKED_CAST")
+        val resolvedOverrides = resolveCredentials(instanceDir, overrides) as Map<String, Any?>
+
         val bytes = Files.readAllBytes(target)
         val fileHash = sha256(bytes)
-        val flattened = flatten(overrides).mapValues { (_, value) ->
+        val flattened = flatten(resolvedOverrides).mapValues { (_, value) ->
             if (extension(target) == "properties") scalarString(value) else value
         }
         val desiredHash = sha256(canonical(flattened).toByteArray())
@@ -154,7 +170,8 @@ object ConfigurationOverrideService {
 
         val document = parse(target, bytes)
         val yamlNode = composeYaml(target, bytes)
-        val current = flattened.mapValues { (path, _) -> getPath(document, path) }
+        val properties = extension(target) == "properties"
+        val current = flattened.mapValues { (path, _) -> getPath(document, path, properties) }
         if (previous != null && previous.appliedHash != fileHash) {
             val externallyChanged = previous.applied.any { (path, applied) ->
                 current[path] != applied
@@ -179,14 +196,14 @@ object ConfigurationOverrideService {
         val originalPresent = previous?.originalPresent?.toMutableSet() ?: mutableSetOf()
         for ((path, _) in flattened) {
             if (!original.containsKey(path)) {
-                getPath(document, path)?.let {
+                getPath(document, path, properties)?.let {
                     original[path] = it
                     originalPresent += path
                 } ?: run { original[path] = JsonNull }
             }
         }
         flattened.forEach { (path, value) ->
-            setPath(document, path, value)
+            setPath(document, path, value, properties)
             if (yamlNode != null) setYamlPath(yamlNode, path, value)
         }
         val output = serialize(target, document, yamlNode)
@@ -218,10 +235,11 @@ object ConfigurationOverrideService {
         }
 
         val yamlNode = composeYaml(target, bytes)
+        val properties = extension(target) == "properties"
         var changed = false
         var externallyChanged = false
         previous.applied.forEach { (path, applied) ->
-            val current = getPath(document, path)
+            val current = getPath(document, path, properties)
             if (current != applied) {
                 externallyChanged = true
                 return@forEach
@@ -229,10 +247,10 @@ object ConfigurationOverrideService {
 
             if (path in previous.originalPresent) {
                 val value = fromJson(previous.original[path] ?: JsonNull)
-                setPath(document, path, value)
+                setPath(document, path, value, properties)
                 if (yamlNode != null) setYamlPath(yamlNode, path, value)
             } else {
-                deletePath(document, path)
+                deletePath(document, path, properties)
                 if (yamlNode != null) deleteYamlPath(yamlNode, path)
             }
             changed = true
@@ -320,13 +338,18 @@ object ConfigurationOverrideService {
         }
     }
 
-    private fun getPath(document: Map<String, Any?>, path: String): JsonElement? {
+    private fun getPath(document: Map<String, Any?>, path: String, properties: Boolean = false): JsonElement? {
+        if (properties) return document[path]?.let(::toJson)
         var current: Any? = document
         for (part in path.split('.')) current = (current as? Map<*, *>)?.get(part) ?: return null
         return toJson(current)
     }
 
-    private fun setPath(document: MutableMap<String, Any?>, path: String, value: Any?) {
+    private fun setPath(document: MutableMap<String, Any?>, path: String, value: Any?, properties: Boolean = false) {
+        if (properties) {
+            document[path] = value
+            return
+        }
         val parts = path.split('.')
         var current = document
         parts.dropLast(1).forEach { part ->
@@ -343,7 +366,11 @@ object ConfigurationOverrideService {
         current[parts.last()] = value
     }
 
-    private fun deletePath(document: MutableMap<String, Any?>, path: String) {
+    private fun deletePath(document: MutableMap<String, Any?>, path: String, properties: Boolean = false) {
+        if (properties) {
+            document.remove(path)
+            return
+        }
         val parts = path.split('.')
         if (parts.size == 1) {
             document.remove(parts.single())
@@ -548,4 +575,6 @@ object ConfigurationOverrideService {
             Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
         } finally { Files.deleteIfExists(tmp) }
     }
+
+    private val CREDENTIAL_SELECTOR = Regex("\\$\\{credential:([A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*)}")
 }
