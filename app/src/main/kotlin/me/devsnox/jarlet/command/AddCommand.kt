@@ -37,7 +37,7 @@ class AddCommand : JarletCommand(name = "add") {
     private val channel by option("--channel", help = "Track this release channel (default: Release).")
     private val sourceOverride by option(
         "--source",
-        help = "Skip source inference; must be one of hangar, spiget, github.",
+        help = "Skip source inference; must be one of hangar, spiget, github, modrinth.",
     )
     private val trust by option("--trust", help = "Proceed past an external-hosting gate this adapter can't otherwise resolve.")
         .flag(default = false)

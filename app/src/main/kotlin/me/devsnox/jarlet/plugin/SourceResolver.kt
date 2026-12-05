@@ -124,12 +124,14 @@ object SourceResolver {
             "hangar" -> HANGAR_ID.matches(id)
             "spiget" -> SPIGET_ID.matches(id)
             "github" -> GITHUB_ID.matches(id)
-            else -> throw ResolutionException("Unknown --source '$source' (expected hangar, spiget, or github)")
+            "modrinth" -> MODRINTH_ID.matches(id)
+            else -> throw ResolutionException("Unknown --source '$source' (expected hangar, spiget, github, or modrinth)")
         }
         if (!ok) {
             val expectation = when (source) {
                 "hangar" -> "a valid Hangar project slug or id"
                 "spiget" -> "a numeric Spiget resource id"
+                "modrinth" -> "a valid Modrinth project slug or id"
                 else -> "an 'owner/repo' id"
             }
             throw ResolutionException("--source $source requires $expectation, got '$id'")
@@ -208,4 +210,5 @@ object SourceResolver {
     private val HANGAR_ID = Regex("^[0-9A-Za-z._-]+$")
     private val SPIGET_ID = Regex("^[0-9]+$")
     private val GITHUB_ID = Regex("^[0-9A-Za-z._-]+/[0-9A-Za-z._-]+$")
+    private val MODRINTH_ID = Regex("^[0-9A-Za-z._-]+$")
 }

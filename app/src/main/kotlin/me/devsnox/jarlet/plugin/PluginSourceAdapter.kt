@@ -4,7 +4,7 @@ import java.nio.file.Path
 import me.devsnox.jarlet.config.JarletToml
 
 /**
- * Shared contract every plugin source (`hangar`, `spiget`, `github`)
+ * Shared contract every plugin source (`hangar`, `spiget`, `github`, `modrinth`)
  * implements as a Kotlin `object`, registered in a static, reflection-free
  * registry ([AdapterRegistry]).
  *

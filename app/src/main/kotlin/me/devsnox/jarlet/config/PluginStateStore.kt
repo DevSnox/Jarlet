@@ -26,6 +26,7 @@ data class InstalledVersion(
     @SerialName("version_id") val versionId: Long? = null,
     @SerialName("channel_name") val channelName: String? = null,
     val sha256: String? = null,
+    val sha512: String? = null,
     val size: Long? = null,
     val file: String,
     val external: Boolean = false,

@@ -69,7 +69,7 @@ jarlet stop [name]                          Stop a running server; omitted name 
 jarlet install <package-version> [target] [package]
                                             Download and verify a server-software package directly
 
-jarlet plugin add [name] <identifier> [--pin <version> | --channel <name>] [--source <hangar|spiget|github>]
+jarlet plugin add [name] <identifier> [--pin <version> | --channel <name>] [--source <hangar|spiget|github|modrinth>]
                                             Declare and fetch a new plugin
 jarlet plugin remove [name] <identifier>  Undeclare a plugin and delete its installed jar
 jarlet plugin update [name] <identifier|*> Update one declared plugin, or all of them with *
@@ -283,7 +283,7 @@ jarlet copy-environment prod test package.plugin.* data.world.*
 - Declarative Paper and Velocity server templates
 - Server package installation and version policies
 - Plugin installation, updates, pins, and removals
-- Hangar, Spiget, and GitHub plugin sources
+- Hangar, Spiget, GitHub, and Modrinth plugin sources
 - Local components with dependencies, priorities, and enable/disable state
 - Selective configuration overrides with managed-value tracking
 - Complete authored files and directories, including datapacks

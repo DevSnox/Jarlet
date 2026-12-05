@@ -2,6 +2,7 @@ package me.devsnox.jarlet.plugin
 
 import me.devsnox.jarlet.adapter.plugin.GithubAdapter
 import me.devsnox.jarlet.adapter.plugin.HangarAdapter
+import me.devsnox.jarlet.adapter.plugin.ModrinthAdapter
 import me.devsnox.jarlet.adapter.plugin.SpigetAdapter
 
 /**
@@ -16,6 +17,7 @@ object AdapterRegistry {
     private val adaptersBySource: Map<String, PluginSourceAdapter> = listOf(
         HangarAdapter,
         GithubAdapter,
+        ModrinthAdapter,
         SpigetAdapter,
     ).associateBy { it.sourceName }
 

@@ -177,7 +177,14 @@ object SharedHttp {
 
     /** SHA-256 of [path]'s contents, as lowercase hex. */
     fun sha256Hex(path: Path): String {
-        val digest = MessageDigest.getInstance("SHA-256")
+        return digestHex(path, "SHA-256")
+    }
+
+    /** SHA-512 of [path]'s contents, as lowercase hex. */
+    fun sha512Hex(path: Path): String = digestHex(path, "SHA-512")
+
+    private fun digestHex(path: Path, algorithm: String): String {
+        val digest = MessageDigest.getInstance(algorithm)
         Files.newInputStream(path).use { input ->
             val buffer = ByteArray(8192)
             while (true) {
