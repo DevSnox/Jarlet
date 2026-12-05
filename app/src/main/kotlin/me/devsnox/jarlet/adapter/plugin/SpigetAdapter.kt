@@ -18,7 +18,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
-import kotlin.math.abs
+import java.util.zip.ZipFile
 
 /** Thrown for Spiget request/parse/verification failures. */
 class SpigetAdapterException(message: String) : Exception(message)
@@ -31,12 +31,9 @@ class SpigetAdapterException(message: String) : Exception(message)
  * Two API gaps this adapter works around:
  *
  *   1. No checksum of any kind is exposed anywhere in Spiget's API.
- *      Verification is size-only, and even that is best-effort: only the
- *      *resource*-level `file.size` is ever populated (in KB/MB/GB, not
- *      bytes -- see [sizeToBytes]), and it isn't guaranteed to match any
- *      specific version's file -- it's also simply 0/unset for many
- *      resources (e.g. externally-hosted ones). A warning is always
- *      printed that no cryptographic verification was possible.
+ *      No checksum is exposed. The downloaded file is therefore validated as
+ *      a readable ZIP/JAR, while the resource-level `file.size` is treated as
+ *      informational only: it is not version-specific and is often stale.
  *   2. A version's `uuid` (the authoritative, persisted identity) is NOT
  *      directly queryable in `/versions/{version}` -- only the numeric
  *      `id` (or the literal `"latest"`) resolves there; a uuid in that
@@ -45,13 +42,11 @@ class SpigetAdapterException(message: String) : Exception(message)
  *      numeric id therefore requires a bounded scan of the versions list
  *      -- see [resolvePinnedVersion].
  *
- * The plain (non-proxy) `/download` endpoint redirects to a spigotmc.org
- * HTML resource page, not a raw file (SpigotMC requires a browser
- * click-through) -- so this adapter always uses `.../download/proxy`,
- * which returns the raw file directly. The proxy endpoint's documented
- * strict rate-limit is why this adapter, like [HangarAdapter], only ever
- * downloads once a version-uuid mismatch has already been established by
- * a cheap metadata-only check.
+ * Version downloads use Spiget's documented `.../download` endpoint. The
+ * shared HTTP client follows its redirect to the stored CDN artifact. The
+ * endpoint is rate-limited, so this adapter only downloads once a
+ * version-uuid mismatch has already been established by a cheap
+ * metadata-only check.
  */
 object SpigetAdapter : PluginSourceAdapter {
     override val sourceName: String = "spiget"
@@ -149,22 +144,20 @@ object SpigetAdapter : PluginSourceAdapter {
     }
 
     /**
-     * Converts a Spiget resource-level `file.size` (a float in
-     * [unit]) to an approximate byte count -- best-effort only (see the
-     * class doc's "no checksum" gap). Assumes 1024-based units
-     * (KB/MB/GB), the common convention; there is no authoritative spec
-     * for which base Spiget itself uses. Returns `null` for an
-     * unrecognized unit.
+     * Spiget does not expose an artifact checksum. Its resource-level size is
+     * not reliable enough to reject a specific version, so validate the
+     * actual download instead. A short JSON/text error body consequently
+     * fails here before it can be installed as a plugin JAR.
      */
-    private fun sizeToBytes(size: Double, unit: String?): Long? {
-        val multiplier = when (unit?.uppercase()) {
-            "", null, "B" -> 1L
-            "KB" -> 1024L
-            "MB" -> 1024L * 1024L
-            "GB" -> 1024L * 1024L * 1024L
-            else -> return null
+    internal fun validateDownloadedArtifact(path: Path, label: String) {
+        val size = runCatching { Files.size(path) }.getOrDefault(0L)
+        try {
+            ZipFile(path.toFile()).use { }
+        } catch (e: Exception) {
+            throw SpigetAdapterException(
+                "'$label' download is not a valid JAR/ZIP artifact ($size bytes)",
+            )
         }
-        return Math.round(size * multiplier)
     }
 
     /**
@@ -316,13 +309,10 @@ object SpigetAdapter : PluginSourceAdapter {
         try {
             Log.info("Downloading $label $displayVersion")
 
-            // Always the proxy endpoint -- the plain /download redirects to
-            // a spigotmc.org HTML page, not a raw file (see class doc).
-            // Rate-limited per Spiget's own docs, which is why this only
-            // runs after the cheap metadata check above already found a
-            // mismatch.
+            // Use Spiget's documented version-download endpoint. The shared
+            // client follows its redirect to the stored CDN file.
             val download = try {
-                SharedHttp.download("$spigetApi/resources/$id/versions/$targetVersionId/download/proxy", temporary)
+                SharedHttp.download("$spigetApi/resources/$id/versions/$targetVersionId/download", temporary)
             } catch (e: IOException) {
                 throw SpigetAdapterException("Download failed for '$id' $displayVersion")
             }
@@ -331,24 +321,15 @@ object SpigetAdapter : PluginSourceAdapter {
                 throw SpigetAdapterException("'$id' $displayVersion downloaded as an empty file")
             }
 
-            // Best-effort, weak size check -- Spiget exposes no checksum at
-            // all (see class doc). Only applied when the resource actually
-            // reports a size; otherwise skipped outright rather than
-            // failing on missing data.
-            val resourceSize = resource.file?.size
-            val resourceUnit = resource.file?.sizeUnit
-            if (!resourceUnit.isNullOrEmpty() && resourceSize != null && resourceSize > 0) {
-                val expectedBytes = sizeToBytes(resourceSize, resourceUnit)
-                if (expectedBytes != null && abs(download.size - expectedBytes) > (expectedBytes * 0.5)) {
-                    throw SpigetAdapterException(
-                        "'$id' $displayVersion downloaded size (${download.size} bytes) is wildly different from Spiget's reported size (~$expectedBytes bytes)",
-                    )
-                }
-            }
+            // Spiget's resource-level file size can describe another version
+            // (or stale metadata), so it must not be used as an install gate.
+            // Validate the bytes themselves instead; this also catches the
+            // 17-byte error bodies returned by the old proxy path in some failures.
+            validateDownloadedArtifact(temporary, "$label $displayVersion")
 
-            Log.info("Warning: Spiget exposes no checksum for any plugin -- \"$label\" $displayVersion was only verified by file size, not cryptographically")
+            Log.debug("Spiget provides no checksum for \"$label\" $displayVersion; accepted a valid JAR/ZIP artifact")
 
-            // Prefer the real filename the proxy reports over the sanitized
+            // Prefer the real filename the CDN reports over the sanitized
             // guess, when present.
             if (!download.fileName.isNullOrEmpty()) {
                 fileName = download.fileName
@@ -358,7 +339,7 @@ object SpigetAdapter : PluginSourceAdapter {
             Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
 
             // The new version's filename may differ from what was
-            // previously recorded (e.g. the proxy's reported filename
+            // previously recorded (e.g. the CDN's reported filename
             // changes across versions) -- remove the now-stale jar only now
             // that the replacement is verified and on disk. Must run before
             // write() overwrites the old record.
@@ -391,7 +372,7 @@ object SpigetAdapter : PluginSourceAdapter {
         }
 
         Log.info("Installed $label $displayVersion as $target")
-        Log.info("No cryptographic checksum available for this source (size-verified only)")
+        Log.debug("No cryptographic checksum available for this source; artifact format was verified")
     }
 
     @Serializable
