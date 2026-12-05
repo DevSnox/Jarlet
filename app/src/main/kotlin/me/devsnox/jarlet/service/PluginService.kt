@@ -11,6 +11,7 @@ import me.devsnox.jarlet.config.write
 import me.devsnox.jarlet.plugin.AdapterRegistry
 import me.devsnox.jarlet.plugin.PluginDeclarer
 import me.devsnox.jarlet.plugin.PluginDependencyChecker
+import me.devsnox.jarlet.plugin.PluginCacheDirectory
 import me.devsnox.jarlet.plugin.PluginRouter
 import me.devsnox.jarlet.plugin.SourceResolver
 import me.devsnox.jarlet.server.ServerLayout
@@ -220,7 +221,7 @@ object PluginService {
             val installed = PluginStateStore.read(serverDir, source, id)
             var deletedJarFile: Path? = null
             if (!remaining && installed != null) {
-                val jarFile = pluginsDir.resolve(installed.file)
+                val jarFile = PluginCacheDirectory.forPlugin(pluginsDir, source, id).resolve(installed.file)
                 if (Files.isRegularFile(jarFile)) {
                     Files.delete(jarFile)
                     deletedJarFile = jarFile
@@ -240,7 +241,7 @@ object PluginService {
         val installed = PluginStateStore.read(serverDir, source, id)
         var deletedJarFile: Path? = null
         if (installed != null) {
-            val jarFile = pluginsDir.resolve(installed.file)
+            val jarFile = PluginCacheDirectory.forPlugin(pluginsDir, source, id).resolve(installed.file)
             if (Files.isRegularFile(jarFile)) {
                 Files.delete(jarFile)
                 deletedJarFile = jarFile

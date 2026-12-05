@@ -3,6 +3,7 @@ package me.devsnox.jarlet.server
 import java.nio.file.Files
 import java.nio.file.Path
 import me.devsnox.jarlet.config.SysConfig
+import me.devsnox.jarlet.config.JarletHome
 
 /** Resolves the two supported on-disk layouts for an instance. */
 data class ServerLayout(
@@ -13,7 +14,7 @@ data class ServerLayout(
     val packagesDir: Path = if (vanilla) instanceDir else instanceDir.resolve(".jarlet/packages")
     val packagePluginsDir: Path = packagesDir.resolve("plugins")
     /** Download cache; never exposed to the Minecraft process. */
-    val pluginCacheDir: Path = if (vanilla) packagePluginsDir else instanceDir.resolve(".jarlet/cache/plugins")
+    val pluginCacheDir: Path = if (vanilla) packagePluginsDir else JarletHome.resolve().resolve("cache/plugins")
     val runtimeDir: Path = if (vanilla) instanceDir else instanceDir.resolve(".jarlet/runtime")
     val serverJar: Path = packagesDir.resolve("server.jar")
     val configDir: Path = if (vanilla) instanceDir else instanceDir.resolve("config")

@@ -35,7 +35,13 @@ object PluginRouter {
             return
         }
 
-        adapter.process(serverDir, pluginsDir, id, policy, trustRequested)
+        adapter.process(
+            serverDir,
+            PluginCacheDirectory.forPlugin(pluginsDir, source, id),
+            id,
+            policy,
+            trustRequested,
+        )
     }
 
     /**

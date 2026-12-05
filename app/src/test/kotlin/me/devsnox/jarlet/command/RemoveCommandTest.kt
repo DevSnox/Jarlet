@@ -10,6 +10,7 @@ import me.devsnox.jarlet.Jarlet
 import me.devsnox.jarlet.config.JarletToml
 import me.devsnox.jarlet.config.InstalledVersion
 import me.devsnox.jarlet.config.PluginStateStore
+import me.devsnox.jarlet.plugin.PluginCacheDirectory
 import me.devsnox.jarlet.server.ServerLayout
 
 /**
@@ -58,7 +59,9 @@ class RemoveCommandTest : CommandTestSupport() {
         )
         val tomlFile = writeServerToml("myserver", defaultToml(plugins = listOf(declared)))
         val serverDir = tomlFile.parent
-        val pluginsDir = Files.createDirectories(ServerLayout.forInstance(serverDir).pluginCacheDir)
+        val pluginsDir = Files.createDirectories(
+            PluginCacheDirectory.forPlugin(ServerLayout.forInstance(serverDir).pluginCacheDir, "hangar", "EssentialsX"),
+        )
         val jarFile = pluginsDir.resolve("EssentialsX.jar")
         Files.writeString(jarFile, "fake jar bytes")
         PluginStateStore.write(

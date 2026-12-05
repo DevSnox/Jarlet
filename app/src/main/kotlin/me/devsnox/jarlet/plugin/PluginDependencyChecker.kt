@@ -75,7 +75,8 @@ object PluginDependencyChecker {
     ): DependencyCheckOutcome {
         val installed = PluginStateStore.read(serverDir, source, id)
             ?: return DependencyCheckOutcome(toml, emptyList(), emptyList(), emptyList())
-        val info = PluginYamlReader.read(pluginsDir.resolve(installed.file))
+        val pluginDir = PluginCacheDirectory.forPlugin(pluginsDir, source, id)
+        val info = PluginYamlReader.read(pluginDir.resolve(installed.file))
             ?: return DependencyCheckOutcome(toml, emptyList(), emptyList(), emptyList())
 
         var currentToml = toml

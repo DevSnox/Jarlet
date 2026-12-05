@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 import me.devsnox.jarlet.Log
 import me.devsnox.jarlet.config.JarletToml
 import me.devsnox.jarlet.config.PluginStateStore
+import me.devsnox.jarlet.plugin.PluginCacheDirectory
 import me.devsnox.jarlet.server.ServerLayout
 
 /** Materializes the effective package set into Jarlet's active package directory. */
@@ -33,7 +34,7 @@ object PluginActivationService {
                 Log.warn("Skipping unsafe installed plugin path for ${declaration.source}:${declaration.id}")
                 continue
             }
-            val cached = layout.pluginCacheDir.resolve(fileName)
+            val cached = PluginCacheDirectory.forPlugin(layout.pluginCacheDir, declaration.source, declaration.id).resolve(fileName)
             if (!Files.isRegularFile(cached)) {
                 Log.warn("Installed plugin package is missing for ${declaration.source}:${declaration.id}: $cached")
                 continue
