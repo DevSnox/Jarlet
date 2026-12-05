@@ -54,9 +54,12 @@ object ComponentService {
 
         val layout = ServerLayout.forInstance(context.serverDir)
         layout.ensure()
-        PluginRouter.routeAll(context.serverDir, layout.pluginCacheDir, effective.plugins)
-        var currentToml = effective
-        for (entry in effective.plugins) {
+        // Package activation is a property of the complete enabled template, not
+        // just the component being updated. A scoped update must not deactivate
+        // packages owned by other enabled components.
+        PluginRouter.routeAll(context.serverDir, layout.pluginCacheDir, allEffective.plugins)
+        var currentToml = allEffective
+        for (entry in allEffective.plugins) {
             try {
                 currentToml = PluginDependencyChecker.checkAndResolve(
                     context.serverDir,
