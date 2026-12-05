@@ -39,7 +39,12 @@ object ServerService {
     private val VERSION_PATTERN = Regex("^[0-9A-Za-z._-]+$")
 
     /** Everything [me.devsnox.jarlet.command.StartCommand] needs to actually launch the process, foreground or not. */
-    data class ServerStartPreparation(val serverDir: Path, val workingDirectory: Path, val toml: JarletToml, val command: List<String>)
+    data class ServerStartPreparation(
+        val serverDir: Path,
+        val workingDirectory: Path,
+        val toml: JarletToml,
+        val command: List<String>,
+    )
 
     /** The result of a confirmed-alive background start. */
     data class ServerBackgroundStartResult(val pid: Long, val logFile: Path)
@@ -68,6 +73,9 @@ object ServerService {
         val result = ServerSetup.ensure(name, templateFile)
         templateFile?.let {
             ComponentResolver.copyComponentDirectories(
+                java.nio.file.Paths.get(it), result.serverDir, result.toml,
+            )
+            ComponentResolver.materializeAuthoredFiles(
                 java.nio.file.Paths.get(it), result.serverDir, result.toml,
             )
         }
@@ -129,13 +137,20 @@ object ServerService {
         val layout = ServerLayout.forInstance(serverDir)
         val config = serverDir.resolve(templateName)
 
+        if (Files.isRegularFile(config)) ServerSetup.ensureTemplateReadme(serverDir)
+
         if (!Files.isRegularFile(config)) {
             if (name == null) {
                 throw JarletServiceException.NotFound(
                     "No Jarlet found in the current directory. Provide an instance name or path, for example: jarlet start <name>",
                 )
             }
-            ServerSetup.ensure(name, templateFile)
+            val setup = ServerSetup.ensure(name, templateFile)
+            templateFile?.let {
+                val sourceManifest = java.nio.file.Paths.get(it)
+                ComponentResolver.copyComponentDirectories(sourceManifest, setup.serverDir, setup.toml)
+                ComponentResolver.materializeAuthoredFiles(sourceManifest, setup.serverDir, setup.toml)
+            }
         }
 
         val toml = ComponentResolver.resolve(config, ServerSetup.readToml(config))

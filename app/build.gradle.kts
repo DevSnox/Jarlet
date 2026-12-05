@@ -47,6 +47,7 @@ graalvmNative {
             resources {
                 includedPatterns.add("^jarlet-sys\\.conf$")
                 includedPatterns.add("^${Regex.escape(templateFilename)}$")
+                includedPatterns.add("^README\\.md$")
             }
         }
         // Dev-only, additive alongside "main" -- never used for release
@@ -95,6 +96,7 @@ graalvmNative {
             resources {
                 includedPatterns.add("^jarlet-sys\\.conf$")
                 includedPatterns.add("^${Regex.escape(templateFilename)}$")
+                includedPatterns.add("^README\\.md$")
             }
         }
     }

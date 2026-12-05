@@ -23,6 +23,8 @@ data class JarletToml(
     val plugins: List<Plugin> = emptyList(),
     val config: Map<String, Map<String, Any?>> = emptyMap(),
     val components: Map<String, ComponentRef> = emptyMap(),
+    val files: List<FileDeclaration> = emptyList(),
+    val reloads: List<ReloadDeclaration> = emptyList(),
 ) {
     data class Template(
         val name: String,
@@ -79,6 +81,16 @@ data class JarletToml(
     data class ComponentRef(
         val path: String,
         val enabled: Boolean = true,
+    )
+
+    data class FileDeclaration(
+        val source: String,
+        val target: String,
+    )
+
+    data class ReloadDeclaration(
+        val plugin: String,
+        val command: String,
     )
 
     companion object {
@@ -163,7 +175,41 @@ data class JarletToml(
                 }
             }
 
-            return JarletToml(template = template, server = server, plugins = plugins, config = config, components = components)
+            val files = buildList {
+                val filesArray = root.getArray("files")
+                if (filesArray != null) {
+                    for (index in 0 until filesArray.size()) {
+                        val table = filesArray.getTable(index)
+                        add(
+                            FileDeclaration(
+                                source = table.getString("source")
+                                    ?: throw IllegalArgumentException("$path has a [[files]] entry missing source"),
+                                target = table.getString("target")
+                                    ?: throw IllegalArgumentException("$path has a [[files]] entry missing target"),
+                            ),
+                        )
+                    }
+                }
+            }
+
+            val reloads = buildList {
+                val reloadArray = root.getArray("reload")
+                if (reloadArray != null) {
+                    for (index in 0 until reloadArray.size()) {
+                        val table = reloadArray.getTable(index)
+                        add(
+                            ReloadDeclaration(
+                                plugin = table.getString("plugin")
+                                    ?: throw IllegalArgumentException("$path has a [[reload]] entry missing plugin"),
+                                command = table.getString("command")
+                                    ?: throw IllegalArgumentException("$path has a [[reload]] entry missing command"),
+                            ),
+                        )
+                    }
+                }
+            }
+
+            return JarletToml(template = template, server = server, plugins = plugins, config = config, components = components, files = files, reloads = reloads)
         }
 
         private fun tomlValue(value: Any?): Any? = when (value) {
@@ -238,6 +284,20 @@ fun JarletToml.write(path: Path) {
         for ((file, values) in config.toSortedMap()) {
             appendLine()
             writeConfigTable(this, listOf(file), values)
+        }
+
+        for (file in files) {
+            appendLine()
+            appendLine("[[files]]")
+            appendLine("source = ${tomlString(file.source)}")
+            appendLine("target = ${tomlString(file.target)}")
+        }
+
+        for (reload in reloads) {
+            appendLine()
+            appendLine("[[reload]]")
+            appendLine("plugin = ${tomlString(reload.plugin)}")
+            appendLine("command = ${tomlString(reload.command)}")
         }
 
         if (components.isNotEmpty()) {

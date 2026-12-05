@@ -80,6 +80,68 @@ class ComponentResolverTest {
         }
     }
 
+    @Test
+    fun `materializes complete files from template and enabled components`() {
+        root = Files.createTempDirectory("jarlet-components-")
+        Files.writeString(root.resolve("jarlet.toml"), "")
+        Files.createDirectories(root.resolve("config"))
+        Files.writeString(root.resolve("config/server.properties"), "motd=Template\n")
+        writeComponent("christmas", """
+            [[files]]
+            source = "config/motd.txt"
+            target = "config/motd.txt"
+        """.trimIndent())
+        Files.createDirectories(root.resolve("components/christmas/config"))
+        Files.writeString(root.resolve("components/christmas/config/motd.txt"), "Christmas\n")
+
+        val target = Files.createTempDirectory("jarlet-instance-")
+        try {
+            ComponentResolver.materializeAuthoredFiles(
+                root.resolve("jarlet.toml"),
+                target,
+                baseTemplate(mapOf("christmas" to JarletToml.ComponentRef("components/christmas"))).copy(
+                    files = listOf(JarletToml.FileDeclaration("config/server.properties", "config/server.properties")),
+                ),
+            )
+
+            assertEquals("motd=Template\n", Files.readString(target.resolve("config/server.properties")))
+            assertEquals("Christmas\n", Files.readString(target.resolve("config/motd.txt")))
+        } finally {
+            target.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `materializes authored directory trees for datapacks`() {
+        root = Files.createTempDirectory("jarlet-components-")
+        Files.writeString(root.resolve("jarlet.toml"), "")
+        writeComponent("christmas", """
+            [[files]]
+            source = "datapacks/christmas"
+            target = "world/datapacks/christmas"
+        """.trimIndent())
+        val source = Files.createDirectories(root.resolve("components/christmas/datapacks/christmas/data/example/functions"))
+        Files.writeString(root.resolve("components/christmas/datapacks/christmas/pack.mcmeta"), "meta")
+        Files.writeString(source.resolve("start.mcfunction"), "say Merry Christmas")
+
+        val target = Files.createTempDirectory("jarlet-instance-")
+        try {
+            ComponentResolver.materializeAuthoredFiles(
+                root.resolve("jarlet.toml"),
+                target,
+                baseTemplate(mapOf("christmas" to JarletToml.ComponentRef("components/christmas"))),
+            )
+
+            assertEquals("meta", Files.readString(target.resolve("world/datapacks/christmas/pack.mcmeta")))
+            assertEquals(
+                "say Merry Christmas",
+                Files.readString(target.resolve("world/datapacks/christmas/data/example/functions/start.mcfunction")),
+            )
+        } finally {
+            target.toFile().deleteRecursively()
+        }
+    }
+
     private fun writeComponent(name: String, text: String) {
         val directory = Files.createDirectories(root.resolve("components/$name"))
         Files.writeString(directory.resolve("component.toml"), text)

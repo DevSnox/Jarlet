@@ -35,6 +35,7 @@ import org.snakeyaml.engine.v2.nodes.MappingNode
 import org.snakeyaml.engine.v2.nodes.Node
 import org.snakeyaml.engine.v2.nodes.NodeTuple
 import org.snakeyaml.engine.v2.nodes.ScalarNode
+import org.snakeyaml.engine.v2.nodes.SequenceNode
 import org.snakeyaml.engine.v2.representer.StandardRepresenter
 import org.tomlj.Toml
 import org.tomlj.TomlArray
@@ -462,7 +463,31 @@ object ConfigurationOverrideService {
 
     private fun composeYaml(path: Path, bytes: ByteArray): Node? {
         if (extension(path) != "yml" && extension(path) != "yaml") return null
-        return Compose(yamlLoadSettings).composeString(String(bytes, Charsets.UTF_8)).orElse(null)
+        return Compose(yamlLoadSettings).composeString(String(bytes, Charsets.UTF_8)).orElse(null)?.also {
+            makeYamlCollectionsMutable(it)
+        }
+    }
+
+    /**
+     * SnakeYAML's composed document may expose immutable collection lists.
+     * The data model is mutable, but the comment-preserving node tree is not
+     * necessarily so. Copy every collection list before applying additions or
+     * removals, while retaining the original nodes and their comments.
+     */
+    private fun makeYamlCollectionsMutable(node: Node) {
+        when (node) {
+            is MappingNode -> {
+                node.setValue(node.value.toMutableList())
+                node.value.forEach {
+                    makeYamlCollectionsMutable(it.keyNode)
+                    makeYamlCollectionsMutable(it.valueNode)
+                }
+            }
+            is SequenceNode -> {
+                node.value.forEach(::makeYamlCollectionsMutable)
+            }
+            else -> Unit
+        }
     }
 
     private fun flattenYamlDocumentation(root: Node): Map<String, String> = buildMap {

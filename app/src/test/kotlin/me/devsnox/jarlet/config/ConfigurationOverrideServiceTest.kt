@@ -64,6 +64,67 @@ class ConfigurationOverrideServiceTest {
     }
 
     @Test
+    fun `adds missing nested yaml keys and preserves comments`() {
+        val file = instance.resolve("plugins/AuraSkills/config.yml")
+        Files.createDirectories(file.parent)
+        Files.writeString(
+            file,
+            """
+                # Keep this comment
+                skills:
+                  # Keep this nested comment
+                  existing: true
+            """.trimIndent() + "\n",
+        )
+
+        ConfigurationOverrideService.reconcile(
+            instance,
+            configToml(
+                mapOf(
+                    "plugins/AuraSkills/config.yml" to mapOf(
+                        "skills" to mapOf("foraging/special" to false),
+                    ),
+                ),
+            ),
+        )
+
+        val output = Files.readString(file)
+        assertTrue(output.contains("Keep this comment"), output)
+        assertTrue(output.contains("Keep this nested comment"), output)
+        assertTrue(output.contains("existing: true"), output)
+        assertTrue(output.contains("foraging/special: false"), output)
+    }
+
+    @Test
+    fun `removing a nested override restores or deletes only managed values`() {
+        val file = instance.resolve("config/server.yml")
+        Files.createDirectories(file.parent)
+        Files.writeString(
+            file,
+            """
+                skills:
+                  existing: true
+                  original: 1
+            """.trimIndent() + "\n",
+        )
+        val active = configToml(
+            mapOf(
+                "config/server.yml" to mapOf(
+                    "skills" to mapOf("original" to 2, "created" to false),
+                ),
+            ),
+        )
+
+        ConfigurationOverrideService.reconcile(instance, active)
+        ConfigurationOverrideService.reconcile(instance, configToml(emptyMap()))
+
+        val output = Files.readString(file)
+        assertTrue(output.contains("existing: true"), output)
+        assertTrue(output.contains("original: 1"), output)
+        assertTrue(!output.contains("created:"), output)
+    }
+
+    @Test
     fun `preserves yaml comments while applying overrides`() {
         val file = instance.resolve("config/server.yml")
         Files.createDirectories(file.parent)

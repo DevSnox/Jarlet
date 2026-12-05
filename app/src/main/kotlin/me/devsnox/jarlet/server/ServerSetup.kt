@@ -5,6 +5,7 @@ import me.devsnox.jarlet.adapter.server.ServerSoftwareAdapters
 import me.devsnox.jarlet.config.InstalledServer
 import me.devsnox.jarlet.config.JarletToml
 import me.devsnox.jarlet.config.ServerStateStore
+import me.devsnox.jarlet.config.SysConfig
 import me.devsnox.jarlet.service.JarletServiceException
 import java.io.IOException
 import java.nio.file.Files
@@ -95,6 +96,7 @@ internal object ServerSetup {
             // -- not a re-serialize through [JarletToml], which would drop
             // comments/formatting (see [JarletToml.write]'s doc comment).
             Files.copy(configPath, serverDir.resolve(templateName))
+            ensureTemplateReadme(serverDir)
         } catch (exception: Exception) {
             // Roll back: everything under serverDir was created by THIS call
             // (the Files.exists(serverDir) guard above means we only ever
@@ -110,6 +112,24 @@ internal object ServerSetup {
 
         return Result(serverDir, toml)
     }
+
+    /** Seeds or upgrades Jarlet's generated guide without overwriting user documentation. */
+    internal fun ensureTemplateReadme(serverDir: Path) {
+        val filename = SysConfig.default().value("TEMPLATE_README_FILENAME")
+        val target = serverDir.resolve(filename)
+        val bundled = ServerSetup::class.java.getResourceAsStream("/$filename")
+            ?.bufferedReader()?.use { it.readText() }
+            ?: return
+        val bundledVersion = guideVersion(bundled) ?: return
+        val current = if (Files.isRegularFile(target)) Files.readString(target) else null
+        val currentVersion = current?.let(::guideVersion)
+        if (current == null || (currentVersion != null && currentVersion < bundledVersion)) {
+            Files.writeString(target, bundled)
+        }
+    }
+
+    private fun guideVersion(text: String): Int? =
+        Regex("jarlet-template-guide-version:\\s*(\\d+)").find(text)?.groupValues?.get(1)?.toIntOrNull()
 
     /** Reads a `jarlet.toml`-shaped file at [path], wrapping I/O and parse failures into a [me.devsnox.jarlet.service.JarletServiceException]. */
     fun readToml(path: Path): JarletToml =

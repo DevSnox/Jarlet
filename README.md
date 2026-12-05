@@ -6,6 +6,24 @@
 
 Jarlet is a lightweight package manager for Minecraft servers. Describe a server once in a `jarlet.toml` template — software, version, plugins, update policy — and Jarlet builds it, keeps it in sync, and runs it.
 
+## Agent/template quick guide
+
+When working in a template directory, inspect `jarlet.toml` and its declared
+components first. Use components for reusable packages, configuration
+overrides, authored files/datapacks, and optional reload commands:
+
+- `jarlet component list` — show components and status.
+- `jarlet component update <name>` — reconcile one enabled component.
+- `jarlet component update <name> --dry-run` — validate and preview changes.
+- `jarlet component update <name> --dry-run --diagnose` — show detailed diagnostics.
+- `[config."..."]` — manage selected values while preserving unrelated settings.
+- `[[files]]` — copy a complete file or directory tree.
+- `${credential:name.field}` — reference instance-local secrets.
+- `[[reload]]` — run a declared plugin command through configured local RCON.
+
+Prefer overrides for small changes and authored files for complete files or
+directory trees. Never place passwords directly in templates or components.
+
 No more manually re-downloading jars after every plugin update, or hunting down the right build for a Minecraft server version.
 
 ## Quick start
@@ -58,6 +76,9 @@ jarlet plugin update [name] <identifier|*> Update one declared plugin, or all of
 jarlet plugin list [name]                 List declared plugins; omitted name uses the current directory
 jarlet plugin track [name] <identifier> [--pin <version> | --channel <name> | --track minor|patch]
                                             Change a declared plugin's update policy
+jarlet component list [name]                List declared components
+jarlet component update [name] <component>  Reconcile one component and its reloads
+                                            Add --dry-run to preview; --diagnose for details
 
 jarlet track [name] [--pin <version> | --channel <name> | --track minor|patch]
                                             Change a server's update policy
@@ -130,6 +151,30 @@ christmas = { path = "./components/christmas", enabled = false }
 
 Each component folder contains a `component.toml`; `config` declarations and plugin declarations are resolved relative to the component folder. Component `priority` defaults to `0`; higher-priority configuration values win, while equal-priority conflicts fail.
 
+Templates and components may also provide complete authored files:
+
+```toml
+[[files]]
+source = "config/server.properties"
+target = "config/server.properties"
+```
+
+The source is relative to the declaring manifest; the target is relative to
+the instance. Authored files replace their targets during setup/start
+reconciliation. Conflicting declarations for one target are rejected. Use a
+`config` override when only selected values should be managed.
+
+Directory sources are supported, which makes datapacks convenient:
+
+```toml
+[[files]]
+source = "datapacks/christmas/"
+target = "world/datapacks/christmas/"
+```
+
+The complete directory tree is expanded into owned files, so it can be
+restored when the declaration is removed.
+
 Configuration values may reference a per-instance credential without storing
 the secret in the template:
 
@@ -154,6 +199,20 @@ Credential selectors resolve when configuration is applied. The credential
 file is instance-local Jarlet state, is not copied with templates/components,
 and must be readable only by the server administrator (`chmod 600
 .jarlet/state/credentials.toml`).
+
+Components may request a plugin-specific reload command after the server has
+started:
+
+```toml
+[[reload]]
+plugin = "LuckPerms"
+command = "lp reload"
+```
+
+Jarlet executes these commands through RCON using the managed
+`server.properties` (`enable-rcon`, `rcon.port`, and `rcon.password`). RCON
+must be enabled explicitly; if it is unavailable, Jarlet warns and continues
+startup. Commands are never inferred or executed from downloaded plugins.
 
 Paper and Velocity packages are downloaded through the shared PaperMC
 repository adapter. Paper versions refer to Minecraft versions, while

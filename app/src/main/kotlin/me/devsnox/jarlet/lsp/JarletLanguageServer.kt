@@ -367,6 +367,14 @@ class JarletLanguageServer(
                 "id" to "plugin identifier",
                 "policy" to "plugin version policy",
             )
+            "files" -> listOf(
+                "source" to "authored source file relative to this manifest",
+                "target" to "instance-relative destination path",
+            )
+            "reload" -> listOf(
+                "plugin" to "plugin name to reload",
+                "command" to "plugin-specific console command",
+            )
             else -> emptyList()
         }
     }
@@ -379,7 +387,11 @@ class JarletLanguageServer(
         val typed = opening.groupValues[2]
         val isComponent = path.fileName.toString().equals("component.toml", true)
         val sections = if (brackets == "[[") {
-            listOf("plugins" to "plugin declaration")
+            listOf(
+                "plugins" to "plugin declaration",
+                "files" to "complete authored file",
+                "reload" to "plugin-specific reload command",
+            )
         } else if (isComponent) {
             listOf("component" to "component metadata", "config.\"" to "configuration overrides")
         } else {
