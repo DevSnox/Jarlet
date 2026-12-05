@@ -40,9 +40,12 @@ object PluginRouter {
         // Installed state is only valid while its verified cache artifact is
         // present. This also repairs state left behind by the old per-instance
         // cache layout: the adapter will take the normal download path again.
+        val pluginCache = PluginCacheDirectory.forPlugin(pluginsDir, source, id)
+        Files.createDirectories(pluginCache)
+
         val installed = PluginStateStore.read(serverDir, source, id)
         if (installed != null) {
-            val cached = PluginCacheDirectory.forPlugin(pluginsDir, source, id).resolve(installed.file)
+            val cached = pluginCache.resolve(installed.file)
             if (!Files.isRegularFile(cached)) {
                 Log.warn("Installed package for \"$id\" ($source) is missing from the cache; downloading it again")
                 PluginStateStore.remove(serverDir, source, id)
@@ -51,7 +54,7 @@ object PluginRouter {
 
         adapter.process(
             serverDir,
-            PluginCacheDirectory.forPlugin(pluginsDir, source, id),
+            pluginCache,
             id,
             policy,
             trustRequested,
