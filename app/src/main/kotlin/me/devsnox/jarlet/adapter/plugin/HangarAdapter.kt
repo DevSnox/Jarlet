@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import me.devsnox.jarlet.Log
 import me.devsnox.jarlet.config.SysConfig
+import me.devsnox.jarlet.config.JarletEnvironment
 import me.devsnox.jarlet.config.JarletToml
 import me.devsnox.jarlet.plugin.ExternalUrlRedirector
 import me.devsnox.jarlet.config.InstalledVersion
@@ -17,6 +18,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.Paths
 
 /** Thrown for Hangar request/auth/verification failures. */
 class HangarAdapterException(message: String) : Exception(message)
@@ -63,8 +65,19 @@ object HangarAdapter : PluginSourceAdapter {
     /** In-memory JWT for this process only -- never round-trips back out to the environment. */
     private var jwt: String? = System.getenv("JARLET_HANGAR_JWT")?.takeIf { it.isNotEmpty() }
 
-    private fun authenticate() {
-        val apiKey = System.getenv("JARLET_HANGAR_API_KEY")?.takeIf { it.isNotEmpty() }
+    override fun status(): PluginSourceAdapter.Status {
+        val configured = JarletEnvironment.value("JARLET_HANGAR_API_KEY", Paths.get(envFilePath))
+            ?: return PluginSourceAdapter.Status(sourceName, false, null, false, "API key is not configured")
+        return try {
+            authenticate(configured.value)
+            PluginSourceAdapter.Status(sourceName, true, configured.source, true, "authenticated")
+        } catch (exception: Exception) {
+            PluginSourceAdapter.Status(sourceName, true, configured.source, false, exception.message ?: "authentication failed")
+        }
+    }
+
+    private fun authenticate(providedKey: String? = null) {
+        val apiKey = providedKey ?: JarletEnvironment.value("JARLET_HANGAR_API_KEY", Paths.get(envFilePath))?.value
             ?: throw HangarAdapterException(
                 "JARLET_HANGAR_API_KEY is not set. Export it (export JARLET_HANGAR_API_KEY='<your-hangar-api-key>') or set it permanently in $envFilePath",
             )

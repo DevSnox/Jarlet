@@ -61,6 +61,42 @@ object SpigetAdapter : PluginSourceAdapter {
     private val spigetApi: String by lazy { SysConfig.default().value("SPIGET_API") }
     private val versionListPageSize: Int by lazy { SysConfig.default().value("SPIGET_VERSION_LIST_PAGE_SIZE").toInt() }
     private val versionListMaxPages: Int by lazy { SysConfig.default().value("SPIGET_VERSION_LIST_MAX_PAGES").toInt() }
+    private const val METADATA_CACHE = "spiget-resources.json"
+
+    override fun status(): PluginSourceAdapter.Status = try {
+        val response = SharedHttp.get("$spigetApi/status")
+        if (response.status in 200..299) {
+            PluginSourceAdapter.Status(sourceName, true, null, true, "connected; no credentials required")
+        } else {
+            PluginSourceAdapter.Status(sourceName, true, null, false, "HTTP ${response.status}")
+        }
+    } catch (exception: Exception) {
+        PluginSourceAdapter.Status(sourceName, true, null, false, exception.message ?: "connection failed")
+    }
+
+    override fun displayNameFor(serverDir: Path, id: String): String? {
+        if (!VALID_ID.matches(id)) return null
+        return readMetadataCache(serverDir)[id]
+    }
+
+    private fun cacheResourceName(serverDir: Path, id: String, name: String?) {
+        if (name.isNullOrBlank()) return
+        val file = me.devsnox.jarlet.server.ServerLayout.forInstance(serverDir).stateDir.resolve(METADATA_CACHE)
+        val names = readMetadataCache(serverDir).toMutableMap()
+        names[id] = name
+        runCatching {
+            Files.createDirectories(file.parent)
+            Files.writeString(file, json.encodeToString(SpigetMetadataCache.serializer(), SpigetMetadataCache(names)))
+        }.onFailure { Log.debug("Could not cache Spiget resource name for $id: ${it.message}") }
+    }
+
+    private fun readMetadataCache(serverDir: Path): Map<String, String> {
+        val file = me.devsnox.jarlet.server.ServerLayout.forInstance(serverDir).stateDir.resolve(METADATA_CACHE)
+        return runCatching {
+            if (!Files.isRegularFile(file)) emptyMap()
+            else json.decodeFromString(SpigetMetadataCache.serializer(), Files.readString(file)).names
+        }.getOrDefault(emptyMap())
+    }
 
     /** Plain GET against `$SPIGET_API$path`. No auth header of any kind -- Spiget's API is fully anonymous. */
     private fun get(path: String): String {
@@ -192,6 +228,7 @@ object SpigetAdapter : PluginSourceAdapter {
 
         val name = resource.name
         val label = name?.takeIf { it.isNotEmpty() } ?: id
+        cacheResourceName(serverDir, id, name)
 
         if (resource.external == true) {
             val externalUrl = resource.file?.externalUrl
@@ -374,6 +411,9 @@ object SpigetAdapter : PluginSourceAdapter {
         Log.info("Installed $label $displayVersion as $target")
         Log.debug("No cryptographic checksum available for this source; artifact format was verified")
     }
+
+    @Serializable
+    private data class SpigetMetadataCache(val names: Map<String, String> = emptyMap())
 
     @Serializable
     private data class SpigetResourceResponse(

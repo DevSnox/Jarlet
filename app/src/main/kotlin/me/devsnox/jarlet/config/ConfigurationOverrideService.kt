@@ -169,8 +169,22 @@ object ConfigurationOverrideService {
             return FileResult(ConfigurationReconcileResult(target, false, true), previous)
         }
 
-        val document = parse(target, bytes)
-        val yamlNode = composeYaml(target, bytes)
+        val document = try {
+            parse(target, bytes)
+        } catch (exception: Exception) {
+            throw IllegalArgumentException(
+                "Failed to parse configuration '$relative': ${exception.message}",
+                exception,
+            )
+        }
+        val yamlNode = try {
+            composeYaml(target, bytes)
+        } catch (exception: Exception) {
+            throw IllegalArgumentException(
+                "Failed to read comments from configuration '$relative': ${exception.message}",
+                exception,
+            )
+        }
         val properties = extension(target) == "properties"
         val current = flattened.mapValues { (path, _) -> getPath(document, path, properties) }
         if (previous != null && previous.appliedHash != fileHash) {
@@ -204,11 +218,32 @@ object ConfigurationOverrideService {
             }
         }
         flattened.forEach { (path, value) ->
-            setPath(document, path, value, properties)
-            if (yamlNode != null) setYamlPath(yamlNode, path, value)
+            try {
+                setPath(document, path, value, properties)
+                if (yamlNode != null) setYamlPath(yamlNode, path, value)
+            } catch (exception: Exception) {
+                throw IllegalArgumentException(
+                    "Failed to apply configuration override '$relative.$path' (${extension(target)}): ${exception.message}",
+                    exception,
+                )
+            }
         }
-        val output = serialize(target, document, yamlNode)
-        atomicWrite(target, output)
+        val output = try {
+            serialize(target, document, yamlNode)
+        } catch (exception: Exception) {
+            throw IllegalArgumentException(
+                "Failed to serialize configuration '$relative': ${exception.message}",
+                exception,
+            )
+        }
+        try {
+            atomicWrite(target, output)
+        } catch (exception: Exception) {
+            throw IllegalArgumentException(
+                "Failed to write configuration '$relative': ${exception.message}",
+                exception,
+            )
+        }
         val applied = flattened.mapValues { (_, value) -> toJson(value) }
         return FileResult(
             ConfigurationReconcileResult(target, true, false),

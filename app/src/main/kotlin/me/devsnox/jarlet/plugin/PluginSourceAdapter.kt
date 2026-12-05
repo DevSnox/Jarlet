@@ -30,11 +30,25 @@ import me.devsnox.jarlet.config.JarletToml
  * `app/build.gradle.kts`.
  */
 interface PluginSourceAdapter {
+    data class Status(
+        val source: String,
+        val configured: Boolean,
+        val credentialSource: String?,
+        val connected: Boolean,
+        val detail: String,
+    )
+
     /** The internal source string this adapter serves, e.g. `"hangar"`. */
     val sourceName: String
 
     /** Cosmetic-only display name; defaults to [sourceName] if an adapter has nothing nicer to show. */
     val displayName: String get() = sourceName
+
+    /** Performs a lightweight source/credential connectivity check. */
+    fun status(): Status = Status(sourceName, false, null, false, "status check unavailable")
+
+    /** Returns a human-readable identifier for [id] when the source exposes one. */
+    fun displayNameFor(serverDir: Path, id: String): String? = null
 
     /**
      * Fetches/updates the declared plugin identified by [id] under

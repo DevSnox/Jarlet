@@ -22,7 +22,7 @@ import com.github.ajalt.clikt.core.subcommands
  */
 class PluginCommand : JarletCommand(name = "plugin") {
     init {
-        subcommands(ListCommand(), AddCommand(), RemoveCommand(), UpdateCommand(), PluginTrackCommand())
+        subcommands(ListCommand(), AddCommand(), RemoveCommand(), UpdateCommand(), PluginTrackCommand(), PluginStatusCommand())
     }
 
     override fun help(context: Context) = "Manage plugins declared in a server's jarlet.toml."

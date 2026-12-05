@@ -82,11 +82,18 @@ object ServerService {
         val resolvedToml = ComponentResolver.resolve(
             result.serverDir.resolve(ServerPaths.templateFilename()), result.toml,
         )
-        ConfigurationOverrideService.reconcile(
-            result.serverDir,
-            resolvedToml,
-            templateFile?.let { java.nio.file.Paths.get(it).toAbsolutePath().normalize().parent },
-        )
+        try {
+            ConfigurationOverrideService.reconcile(
+                result.serverDir,
+                resolvedToml,
+                templateFile?.let { java.nio.file.Paths.get(it).toAbsolutePath().normalize().parent },
+            )
+        } catch (exception: Exception) {
+            throw JarletServiceException.OperationFailed(
+                "Configuration reconciliation failed during setup '${name}': ${exception.message}",
+                exception,
+            )
+        }
         return result.copy(toml = resolvedToml)
     }
 
@@ -215,11 +222,18 @@ object ServerService {
             }
         }
 
-        ConfigurationOverrideService.reconcile(
-            serverDir,
-            currentToml,
-            templateFile?.let { java.nio.file.Paths.get(it).toAbsolutePath().normalize().parent },
-        )
+        try {
+            ConfigurationOverrideService.reconcile(
+                serverDir,
+                currentToml,
+                templateFile?.let { java.nio.file.Paths.get(it).toAbsolutePath().normalize().parent },
+            )
+        } catch (exception: Exception) {
+            throw JarletServiceException.OperationFailed(
+                "Configuration reconciliation failed while starting '${name ?: serverDir.fileName}': ${exception.message}",
+                exception,
+            )
+        }
 
         val pidFile = layout.pidFile
 

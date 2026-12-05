@@ -74,6 +74,7 @@ jarlet plugin add [name] <identifier> [--pin <version> | --channel <name>] [--so
 jarlet plugin remove [name] <identifier>  Undeclare a plugin and delete its installed jar
 jarlet plugin update [name] <identifier|*> Update one declared plugin, or all of them with *
 jarlet plugin list [name]                 List declared plugins; omitted name uses the current directory
+jarlet plugin status                      Check plugin source configuration and connectivity
 jarlet plugin track [name] <identifier> [--pin <version> | --channel <name> | --track minor|patch]
                                             Change a declared plugin's update policy
 jarlet component list [name]                List declared components
@@ -277,14 +278,25 @@ jarlet copy prod/survival test/survival package.server --resolved-pin
 jarlet copy-environment prod test package.plugin.* data.world.*
 ```
 
-## What Jarlet handles
+## Current capabilities
 
-- Versioned server templates
-- Verified Paper downloads
-- Foreground and background server processes
-- Plugin add, list, update, pin, and removal
-- Missing plugin dependency warnings
-- Checksum verification where available and explicit trust for unknown external hosts
+- Declarative Paper and Velocity server templates
+- Server package installation and version policies
+- Plugin installation, updates, pins, and removals
+- Hangar, Spiget, and GitHub plugin sources
+- Local components with dependencies, priorities, and enable/disable state
+- Selective configuration overrides with managed-value tracking
+- Complete authored files and directories, including datapacks
+- Initialize-once authored content with safe ownership restoration
+- Instance-local credential references for secrets
+- Declared plugin reload commands through local RCON
+- Component dry runs, diagnostics, and template-aware errors
+- Foreground and background server lifecycle management
+- Standard or Jarlet-managed instance filesystem layouts
+- LSP diagnostics and completion for templates and components
+- Selective package and world transfers with world replacement safeguards
+- Optional environment namespaces and topology metadata
+- Checksum, size, truncation, and archive validation where supported
 
 Explore every command:
 

@@ -94,10 +94,15 @@ object PluginService {
                 // matching loosely here avoids silently showing a plugin
                 // as "not installed" if that ever drifts.
                 val i = installed.firstOrNull { it.source == d.source && it.id.equals(d.id, ignoreCase = true) }
-                // Spiget's declared id is a bare numeric resource id;
-                // prefer its cached display name once installed, keeping
-                // the id alongside for disambiguation/scripting.
-                val idDisplay = i?.displayName?.let { "$it (${d.id})" } ?: d.id
+                // Spiget's declared id is a bare numeric resource id. Use
+                // the cached name when installed, otherwise resolve the
+                // resource metadata so failed/not-yet-installed plugins are
+                // still readable in the overview. Keep the numeric id for
+                // disambiguation and scripting; a metadata failure must not
+                // make listing fail.
+                val displayName = i?.displayName
+                    ?: AdapterRegistry.find(d.source)?.displayNameFor(serverDir, d.id)
+                val idDisplay = displayName?.let { "$it (${d.id})" } ?: d.id
                 PluginRow(
                     id = idDisplay,
                     sortId = d.id,

@@ -13,6 +13,7 @@ import kotlinx.serialization.json.longOrNull
 import me.devsnox.jarlet.Log
 import me.devsnox.jarlet.config.JarletToml
 import me.devsnox.jarlet.config.SysConfig
+import me.devsnox.jarlet.config.JarletEnvironment
 import me.devsnox.jarlet.config.InstalledVersion
 import me.devsnox.jarlet.lib.SemVer
 import me.devsnox.jarlet.lib.SharedHttp
@@ -24,6 +25,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.Paths
 
 /** Thrown for GitHub Releases request/parse/verification failures. */
 class GithubAdapterException(message: String) : Exception(message)
@@ -99,9 +101,23 @@ object GithubAdapter : PluginSourceAdapter, PluginUrlMatcher {
      */
     internal fun repoNameOf(id: String): String = id.substringAfterLast('/')
 
+    override fun status(): PluginSourceAdapter.Status {
+        val token = JarletEnvironment.value("JARLET_GITHUB_TOKEN", Paths.get(envFilePath))
+        return try {
+            val response = SharedHttp.get("$githubApi/rate_limit", authHeaders())
+            if (response.status in 200..299) {
+                PluginSourceAdapter.Status(sourceName, token != null, token?.source, true, if (token == null) "connected anonymously" else "connected")
+            } else {
+                PluginSourceAdapter.Status(sourceName, token != null, token?.source, false, "HTTP ${response.status}")
+            }
+        } catch (exception: Exception) {
+            PluginSourceAdapter.Status(sourceName, token != null, token?.source, false, exception.message ?: "connection failed")
+        }
+    }
+
     /** `JARLET_GITHUB_TOKEN`, if set -- raises the unauthenticated 60 req/hr limit to 5000 req/hr when supplied. Never written to disk, process-scoped only, same treatment [HangarAdapter] gives its JWT. */
     private fun authHeaders(): Map<String, String> {
-        val token = System.getenv("JARLET_GITHUB_TOKEN")
+        val token = JarletEnvironment.value("JARLET_GITHUB_TOKEN", Paths.get(envFilePath))?.value
         val headers = mutableMapOf("Accept" to "application/vnd.github+json")
         if (!token.isNullOrEmpty()) headers["Authorization"] = "Bearer $token"
         return headers

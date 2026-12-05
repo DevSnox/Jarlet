@@ -64,7 +64,14 @@ object ComponentService {
                 Log.info("Failed to check/resolve dependencies for \"${entry.id}\": ${exception.message}, continuing")
             }
         }
-        ConfigurationOverrideService.reconcile(context.serverDir, currentToml, context.serverDir)
+        try {
+            ConfigurationOverrideService.reconcile(context.serverDir, currentToml, context.serverDir)
+        } catch (exception: Exception) {
+            throw JarletServiceException.OperationFailed(
+                "Component '$componentName' configuration reconciliation failed: ${exception.message}",
+                exception,
+            )
+        }
 
         val after = read(context.tomlFile, componentName, ref.path)
         val changed = beforeFingerprint != fingerprint(context.tomlFile.parent.resolve(ref.path).normalize(), after)
