@@ -207,6 +207,27 @@ object SpigetAdapter : PluginSourceAdapter {
         return replaced.replace(DASH_RUN, "-").trim('-')
     }
 
+    /**
+     * Spiget publishes the real versioned download path in the resource's
+     * `file.url`. It is usually relative to the v2 API and contains a
+     * `version=<id>` query parameter. Prefer that path over synthesizing the
+     * numeric `/resources/{id}/versions/{id}/download` endpoint, which can
+     * return 403 for otherwise public resources.
+     */
+    internal fun versionDownloadUrl(fileUrl: String?, resourceId: String, versionId: Long): String {
+        if (fileUrl.isNullOrBlank()) return "$spigetApi/resources/$resourceId/versions/$versionId/download"
+        val absolute = if (fileUrl.startsWith("http://") || fileUrl.startsWith("https://")) {
+            fileUrl
+        } else {
+            "$spigetApi/${fileUrl.trimStart('/')}"
+        }
+        return if (Regex("([?&]version=)[^&]*").containsMatchIn(absolute)) {
+            absolute.replace(Regex("([?&]version=)[^&]*"), "\$1$versionId")
+        } else {
+            absolute + if ('?' in absolute) "&version=$versionId" else "?version=$versionId"
+        }
+    }
+
     override fun process(
         serverDir: Path,
         pluginsDir: Path,
@@ -348,8 +369,10 @@ object SpigetAdapter : PluginSourceAdapter {
 
             // Use Spiget's documented version-download endpoint. The shared
             // client follows its redirect to the stored CDN file.
+            val downloadUrl = versionDownloadUrl(resource.file?.url, id, targetVersionId)
+            Log.debug("Spiget download URL for \"$label\": $downloadUrl")
             val download = try {
-                SharedHttp.download("$spigetApi/resources/$id/versions/$targetVersionId/download", temporary)
+                SharedHttp.download(downloadUrl, temporary)
             } catch (e: IOException) {
                 throw SpigetAdapterException("Download failed for '$id' $displayVersion")
             }
@@ -427,6 +450,7 @@ object SpigetAdapter : PluginSourceAdapter {
     private data class SpigetFile(
         val size: Double? = null,
         val sizeUnit: String? = null,
+        val url: String? = null,
         val externalUrl: String? = null,
     )
 

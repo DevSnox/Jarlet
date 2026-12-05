@@ -115,6 +115,8 @@ object SharedHttp {
 
     data class Download(val size: Long, val fileName: String?)
 
+    private class NonRetryableDownloadException(message: String) : IOException(message)
+
     /**
      * Downloads [url] to [target] (overwriting it), retrying up to
      * [retries] times on any failure -- the only retried step in any
@@ -135,7 +137,11 @@ object SharedHttp {
                 val request = requestBuilder(url, headers).GET().build()
                 val response = send(request, HttpResponse.BodyHandlers.ofFile(target))
                 if (response.statusCode() !in 200..299) {
-                    throw IOException("HTTP ${response.statusCode()}")
+                    val status = response.statusCode()
+                    if (status in 400..499 && status != 408 && status != 429) {
+                        throw NonRetryableDownloadException("HTTP " + status)
+                    }
+                    throw IOException("HTTP " + status)
                 }
 
                 // BodyHandlers.ofFile() does not itself guarantee the file on
@@ -166,6 +172,8 @@ object SharedHttp {
                     response.headers().firstValue("Content-Disposition").orElse(null),
                 )
                 return Download(actualSize, fileName)
+            } catch (e: NonRetryableDownloadException) {
+                throw e
             } catch (e: Exception) {
                 Log.debug("download attempt ${attempt + 1}/$retries failed for $url: ${e.message}")
                 lastError = e
