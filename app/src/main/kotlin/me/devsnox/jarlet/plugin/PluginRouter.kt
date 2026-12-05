@@ -1,7 +1,9 @@
 package me.devsnox.jarlet.plugin
 
+import java.nio.file.Files
 import java.nio.file.Path
 import me.devsnox.jarlet.Log
+import me.devsnox.jarlet.config.PluginStateStore
 import me.devsnox.jarlet.config.JarletToml
 
 /**
@@ -33,6 +35,18 @@ object PluginRouter {
         if (adapter == null) {
             Log.info("""Skipping "$id" ($source): no adapter is implemented for this source""")
             return
+        }
+
+        // Installed state is only valid while its verified cache artifact is
+        // present. This also repairs state left behind by the old per-instance
+        // cache layout: the adapter will take the normal download path again.
+        val installed = PluginStateStore.read(serverDir, source, id)
+        if (installed != null) {
+            val cached = PluginCacheDirectory.forPlugin(pluginsDir, source, id).resolve(installed.file)
+            if (!Files.isRegularFile(cached)) {
+                Log.warn("Installed package for \"$id\" ($source) is missing from the cache; downloading it again")
+                PluginStateStore.remove(serverDir, source, id)
+            }
         }
 
         adapter.process(
