@@ -136,6 +136,9 @@ object SharedHttp {
             try {
                 val request = requestBuilder(url, headers).GET().build()
                 val response = send(request, HttpResponse.BodyHandlers.ofFile(target))
+                if (isCloudflareChallenge(response, target)) {
+                    throw NonRetryableDownloadException("automated download blocked by a Cloudflare challenge")
+                }
                 if (response.statusCode() !in 200..299) {
                     val status = response.statusCode()
                     if (status in 400..499 && status != 408 && status != 429) {
@@ -181,6 +184,19 @@ object SharedHttp {
         }
 
         throw IOException("Download failed" + (lastError?.message?.let { ": $it" } ?: ""), lastError)
+    }
+
+    private fun isCloudflareChallenge(response: HttpResponse<*>, target: Path): Boolean {
+        val challenged = response.headers().firstValue("cf-mitigated").orElse("").equals("challenge", ignoreCase = true)
+        if (challenged) return true
+        val contentType = response.headers().firstValue("content-type").orElse("").lowercase()
+        if (!contentType.contains("text/html")) return false
+        val prefix = runCatching {
+            Files.newInputStream(target).use { input -> String(input.readNBytes(8192), StandardCharsets.UTF_8) }
+        }.getOrDefault("").lowercase()
+        return prefix.contains("/cdn-cgi/challenge-platform/") ||
+            prefix.contains("cf-chl-") ||
+            prefix.contains("just a moment...")
     }
 
     /** SHA-256 of [path]'s contents, as lowercase hex. */

@@ -374,7 +374,7 @@ object SpigetAdapter : PluginSourceAdapter {
             val download = try {
                 SharedHttp.download(downloadUrl, temporary)
             } catch (e: IOException) {
-                throw SpigetAdapterException("Download failed for '$id' $displayVersion")
+                throw SpigetAdapterException("Download failed for '$id' $displayVersion: ${e.message}")
             }
 
             if (download.size <= 0) {

@@ -82,10 +82,15 @@ object ServerService {
         val resolvedToml = ComponentResolver.resolve(
             result.serverDir.resolve(ServerPaths.templateFilename()), result.toml,
         )
+        val installedToml = reconcilePlugins(
+            result.serverDir,
+            result.serverDir.resolve(ServerPaths.templateFilename()),
+            resolvedToml,
+        )
         try {
             ConfigurationOverrideService.reconcile(
                 result.serverDir,
-                resolvedToml,
+                installedToml,
                 templateFile?.let { java.nio.file.Paths.get(it).toAbsolutePath().normalize().parent },
             )
         } catch (exception: Exception) {
@@ -94,7 +99,29 @@ object ServerService {
                 exception,
             )
         }
-        return result.copy(toml = resolvedToml)
+        return result.copy(toml = installedToml)
+    }
+
+    /** Installs declared plugin packages into the cache and activates them. */
+    private fun reconcilePlugins(serverDir: Path, config: Path, toml: JarletToml): JarletToml {
+        val layout = ServerLayout.forInstance(serverDir)
+        layout.ensure()
+        val pluginsDir = layout.pluginCacheDir
+        Files.createDirectories(pluginsDir)
+        PluginRouter.routeAll(serverDir, pluginsDir, toml.plugins, trustRequested = false)
+        var currentToml = toml
+        for (entry in toml.plugins) {
+            try {
+                currentToml = PluginDependencyChecker.checkAndResolve(
+                    serverDir, pluginsDir, config, currentToml, entry.source, entry.id,
+                    resolveDependencies = false, trustRequested = false,
+                ).toml
+            } catch (e: Exception) {
+                Log.info("""Failed to check/resolve dependencies for "${entry.id}" (${entry.source}): ${e.message}, continuing""")
+            }
+        }
+        PluginActivationService.sync(serverDir, currentToml)
+        return currentToml
     }
 
     /** Reconciles only the declared server package; runtime settings are untouched. */
@@ -207,21 +234,7 @@ object ServerService {
             throw JarletServiceException.OperationFailed("server.jar installation failed")
         }
 
-        val pluginsDir = layout.pluginCacheDir
-        Files.createDirectories(pluginsDir)
-        PluginRouter.routeAll(serverDir, pluginsDir, toml.plugins, trustRequested = false)
-        var currentToml = toml
-        for (entry in toml.plugins) {
-            try {
-                currentToml = PluginDependencyChecker.checkAndResolve(
-                    serverDir, pluginsDir, config, currentToml, entry.source, entry.id,
-                    resolveDependencies = false, trustRequested = false,
-                ).toml
-            } catch (e: Exception) {
-                Log.info("""Failed to check/resolve dependencies for "${entry.id}" (${entry.source}): ${e.message}, continuing""")
-            }
-        }
-        PluginActivationService.sync(serverDir, currentToml)
+        val currentToml = reconcilePlugins(serverDir, config, toml)
 
         try {
             ConfigurationOverrideService.reconcile(
