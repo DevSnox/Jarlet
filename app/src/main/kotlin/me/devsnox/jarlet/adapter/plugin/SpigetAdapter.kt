@@ -207,26 +207,9 @@ object SpigetAdapter : PluginSourceAdapter {
         return replaced.replace(DASH_RUN, "-").trim('-')
     }
 
-    /**
-     * Spiget publishes the real versioned download path in the resource's
-     * `file.url`. It is usually relative to the v2 API and contains a
-     * `version=<id>` query parameter. Prefer that path over synthesizing the
-     * numeric `/resources/{id}/versions/{id}/download` endpoint, which can
-     * return 403 for otherwise public resources.
-     */
-    internal fun versionDownloadUrl(fileUrl: String?, resourceId: String, versionId: Long): String {
-        if (fileUrl.isNullOrBlank()) return "$spigetApi/resources/$resourceId/versions/$versionId/download"
-        val absolute = if (fileUrl.startsWith("http://") || fileUrl.startsWith("https://")) {
-            fileUrl
-        } else {
-            "$spigetApi/${fileUrl.trimStart('/')}"
-        }
-        return if (Regex("([?&]version=)[^&]*").containsMatchIn(absolute)) {
-            absolute.replace(Regex("([?&]version=)[^&]*"), "\$1$versionId")
-        } else {
-            absolute + if ('?' in absolute) "&version=$versionId" else "?version=$versionId"
-        }
-    }
+    /** Builds Spiget's canonical numeric endpoint for a specific version. */
+    internal fun versionDownloadUrl(resourceId: String, versionId: Long): String =
+        "$spigetApi/resources/$resourceId/versions/$versionId/download"
 
     override fun process(
         serverDir: Path,
@@ -369,7 +352,7 @@ object SpigetAdapter : PluginSourceAdapter {
 
             // Use Spiget's documented version-download endpoint. The shared
             // client follows its redirect to the stored CDN file.
-            val downloadUrl = versionDownloadUrl(resource.file?.url, id, targetVersionId)
+            val downloadUrl = versionDownloadUrl(id, targetVersionId)
             Log.debug("Spiget download URL for \"$label\": $downloadUrl")
             val download = try {
                 SharedHttp.download(downloadUrl, temporary)
