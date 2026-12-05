@@ -31,6 +31,11 @@ data class ResolvedAuthoredFile(
 
 data class ComponentPluginOwner(val name: String, val manifestPath: Path)
 
+data class ResolvedComponent(
+    val toml: JarletToml,
+    val componentNames: Set<String>,
+)
+
 @Serializable
 private data class AuthoredFileState(
     val target: String,
@@ -69,11 +74,11 @@ object ComponentResolver {
     /** Removes one component-owned plugin block while preserving the rest of the manifest text. */
     fun removePlugin(manifestPath: Path, source: String, id: String) {
         val text = Files.readString(manifestPath)
-        val lines = text.split("\\n").toMutableList()
+        val lines = text.split('\n').toMutableList()
         val starts = lines.indices.filter { lines[it].trim() == "[[plugins]]" }
         for (index in starts.asReversed()) {
             val end = ((index + 1)..<lines.size).firstOrNull { lines[it].trim().startsWith("[") } ?: lines.size
-            val block = lines.subList(index, end).joinToString("\\n")
+            val block = lines.subList(index, end).joinToString("\n")
             val parsed = Toml.parse(block)
             val plugins = parsed.getArray("plugins") ?: continue
             val matches = (0 until plugins.size()).any { entry ->
@@ -83,7 +88,7 @@ object ComponentResolver {
             if (matches) {
                 lines.subList(index, end).clear()
                 while (index < lines.size && lines[index].isBlank()) lines.removeAt(index)
-                Files.writeString(manifestPath, lines.joinToString("\\n"))
+                Files.writeString(manifestPath, lines.joinToString("\n"))
                 return
             }
         }
@@ -112,6 +117,33 @@ object ComponentResolver {
         return template.copy(config = mergedConfig, plugins = mergedPlugins, reloads = mergedReloads)
     }
 
+    /** Resolves one component and its enabled dependency closure only. */
+    fun resolveComponent(manifestPath: Path, template: JarletToml, componentName: String): ResolvedComponent {
+        val root = manifestPath.toAbsolutePath().normalize().parent
+            ?: throw JarletServiceException.InvalidInput("Could not resolve component root for $manifestPath")
+        val manifests = template.components.mapValues { (name, ref) ->
+            val directory = root.resolve(ref.path).normalize()
+            if (!directory.startsWith(root) || !Files.isDirectory(directory)) {
+                throw JarletServiceException.NotFound("Component '$name' does not exist at $directory")
+            }
+            readManifest(directory.resolve("component.toml"), name)
+        }
+        val ordered = topologicalOrder(template.components, manifests)
+        if (componentName !in manifests || !template.components.getValue(componentName).enabled) {
+            throw JarletServiceException.NotFound("Component '$componentName' is not enabled")
+        }
+        val selected = dependencyClosure(componentName, manifests)
+        val selectedManifests = ordered.filter { it in selected }.map { manifests.getValue(it) }
+        return ResolvedComponent(
+            template.copy(
+                config = mergeConfig(emptyMap(), selectedManifests),
+                plugins = mergePlugins(emptyList(), selectedManifests),
+                reloads = mergeReloads(emptyList(), selectedManifests),
+            ),
+            selected,
+        )
+    }
+
     fun copyComponentDirectories(sourceManifest: Path, targetRoot: Path, template: JarletToml) {
         val sourceRoot = sourceManifest.toAbsolutePath().normalize().parent ?: return
         for (ref in template.components.values) {
@@ -132,16 +164,21 @@ object ComponentResolver {
     }
 
     /** Copies explicitly declared complete files from the template/components. */
-    fun materializeAuthoredFiles(sourceManifest: Path, targetRoot: Path, template: JarletToml) {
+    fun materializeAuthoredFiles(
+        sourceManifest: Path,
+        targetRoot: Path,
+        template: JarletToml,
+        componentNames: Set<String>? = null,
+    ) {
         val sourceRoot = sourceManifest.toAbsolutePath().normalize().parent
             ?: throw JarletServiceException.InvalidInput("Could not resolve authored-file root for $sourceManifest")
         val manifests = readComponentManifests(sourceRoot, template)
         val ordered = topologicalOrder(template.components, manifests)
         val declarations = buildList {
-            template.files.forEach {
+            if (componentNames == null) template.files.forEach {
                 addAll(expandAuthoredFile(sourceRoot.resolveSource(it.source), it.target, "template"))
             }
-            ordered.forEach { name ->
+            ordered.filter { componentNames == null || it in componentNames }.forEach { name ->
                 val component = manifests.getValue(name)
                 val componentRoot = sourceRoot.resolve(template.components.getValue(name).path).normalize()
                 component.files.forEach {
@@ -161,7 +198,7 @@ object ComponentResolver {
         }
         val stateFile = ServerLayout.forInstance(targetRoot).stateDir.resolve("authored-files.json")
         val previous = readAuthoredState(stateFile).associateBy { it.target }
-        val next = mutableMapOf<String, AuthoredFileState>()
+        val next = previous.toMutableMap()
         for (file in targets.values.sortedBy { it.target }) {
             if (!Files.isRegularFile(file.source)) {
                 throw JarletServiceException.NotFound("Authored file source does not exist: ${file.source}")
@@ -185,6 +222,7 @@ object ComponentResolver {
             next[file.target] = AuthoredFileState(file.target, file.owner, sourceHash, sourceHash, original)
         }
         for ((targetName, old) in previous) {
+            if (componentNames != null && old.owner !in componentNames) continue
             if (targetName in next) continue
             val target = safeTarget(targetRoot, targetName)
             val currentHash = if (Files.isRegularFile(target)) sha256(Files.readAllBytes(target)) else null
@@ -195,6 +233,7 @@ object ComponentResolver {
             if (old.original == null) Files.deleteIfExists(target)
             else Files.write(target, Base64.getDecoder().decode(old.original))
             Log.info("Restored removed authored file $targetName")
+            next.remove(targetName)
         }
         if (next.isEmpty()) Files.deleteIfExists(stateFile)
         else writeAuthoredState(stateFile, next.values.sortedBy { it.target })
@@ -346,6 +385,16 @@ object ComponentResolver {
             result += name
         }
         refs.keys.sorted().forEach(::visit)
+        return result
+    }
+
+    private fun dependencyClosure(name: String, manifests: Map<String, ComponentManifest>): Set<String> {
+        val result = linkedSetOf<String>()
+        fun visit(current: String) {
+            if (!result.add(current)) return
+            manifests.getValue(current).depends.forEach(::visit)
+        }
+        visit(name)
         return result
     }
 

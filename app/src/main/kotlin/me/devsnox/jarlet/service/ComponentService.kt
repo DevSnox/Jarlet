@@ -38,12 +38,19 @@ object ComponentService {
         val componentRoot = ComponentResolver.componentRoot(context.tomlFile, componentName, ref.path)
         val beforeFingerprint = fingerprint(componentRoot, before)
 
-        val effective = ComponentResolver.resolve(context.tomlFile, context.toml)
+        val allEffective = ComponentResolver.resolve(context.tomlFile, context.toml)
+        val resolved = ComponentResolver.resolveComponent(context.tomlFile, context.toml, componentName)
+        val effective = resolved.toml
         if (dryRun) {
             printPlan(context.serverDir, componentRoot, context.tomlFile, componentName, before, diagnose)
             return
         }
-        ComponentResolver.materializeAuthoredFiles(context.tomlFile, context.serverDir, context.toml)
+        ComponentResolver.materializeAuthoredFiles(
+            context.tomlFile,
+            context.serverDir,
+            context.toml,
+            resolved.componentNames,
+        )
 
         val layout = ServerLayout.forInstance(context.serverDir)
         layout.ensure()
@@ -67,7 +74,7 @@ object ComponentService {
         }
         PluginActivationService.sync(context.serverDir, currentToml)
         try {
-            ConfigurationOverrideService.reconcile(context.serverDir, currentToml, context.serverDir)
+            ConfigurationOverrideService.reconcile(context.serverDir, allEffective, context.serverDir)
         } catch (exception: Exception) {
             throw JarletServiceException.OperationFailed(
                 "Component '$componentName' configuration reconciliation failed: ${exception.message}",
@@ -79,8 +86,8 @@ object ComponentService {
         val changed = beforeFingerprint != fingerprint(componentRoot, after)
         if (changed && isRunning(context.serverDir)) RconClient.execute(context.serverDir, after.reloads)
         else if (changed && after.reloads.isNotEmpty()) Log.info("Server is not running; skipped ${after.reloads.size} reload command(s)")
-        else if (!changed) Log.info("Component '$componentName' is unchanged")
-        Log.info("Component '$componentName' updated")
+        if (changed) Log.info("Component '$componentName' updated")
+        else Log.info("Component '$componentName' is unchanged")
     }
 
     private fun read(manifest: Path, name: String, relativePath: String): ComponentManifest {

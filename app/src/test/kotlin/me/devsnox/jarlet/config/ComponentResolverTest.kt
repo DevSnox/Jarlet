@@ -142,6 +142,31 @@ class ComponentResolverTest {
         }
     }
 
+    @Test
+    fun `removes a declared plugin block from a component manifest`() {
+        root = Files.createTempDirectory("jarlet-components-")
+        val component = Files.createDirectories(root.resolve("components/basics"))
+        val manifest = component.resolve("component.toml")
+        Files.writeString(manifest, """
+            [component]
+
+            [[plugins]]
+            source = "spiget"
+            id = "48247"
+            policy = { track = "channel", channel = "Release" }
+
+            [[plugins]]
+            source = "hangar"
+            id = "other"
+        """.trimIndent())
+
+        ComponentResolver.removePlugin(manifest, "spiget", "48247")
+
+        val remaining = Files.readString(manifest)
+        kotlin.test.assertFalse(remaining.contains("48247"))
+        kotlin.test.assertTrue(remaining.contains("id = \"other\""))
+    }
+
     private fun writeComponent(name: String, text: String) {
         val directory = Files.createDirectories(root.resolve("components/$name"))
         Files.writeString(directory.resolve("component.toml"), text)
