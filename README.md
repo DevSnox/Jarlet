@@ -49,6 +49,8 @@ jarlet start myserver --accept-eula
 
 Startup layout is controlled by the bundled `jarlet-sys.conf` setting `USE_VANILLA_LAYOUT=false` by default. Jarlet mode keeps downloaded binaries and Jarlet metadata under `.jarlet/`, runs Minecraft from `.jarlet/runtime/`, and exposes `config/`, `plugins/`, `worlds/`, `data/`, and `logs/` at the instance root. Set `USE_VANILLA_LAYOUT=yes` to use the conventional flat Minecraft layout instead.
 
+In Jarlet mode, `.jarlet/cache/plugins/` stores downloaded plugin packages and `.jarlet/packages/plugins/` stores only active Jarlet-managed plugin JARs. The instance `plugins/` directory is reserved for plugin configuration and data; plugin JARs there are rejected.
+
 ## Sources
 
 | Kind | Supported                                    |
@@ -95,6 +97,8 @@ jarlet env current                          Show the active environment
 ```
 
 Run any command with `--help` for its full option list.
+
+Plugin commands resolve component declarations too. Removing a component-owned plugin edits its component manifest and removes the installed JAR only when no other active declaration still uses it.
 
 ## Configuration
 

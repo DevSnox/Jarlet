@@ -35,24 +35,25 @@ object ComponentService {
             ?: throw JarletServiceException.NotFound("Component '$componentName' is not declared")
         if (!ref.enabled) throw JarletServiceException.InvalidInput("Component '$componentName' is disabled")
         val before = read(context.tomlFile, componentName, ref.path)
-        val beforeFingerprint = fingerprint(context.tomlFile.parent.resolve(ref.path).normalize(), before)
+        val componentRoot = ComponentResolver.componentRoot(context.tomlFile, componentName, ref.path)
+        val beforeFingerprint = fingerprint(componentRoot, before)
 
         val effective = ComponentResolver.resolve(context.tomlFile, context.toml)
         if (dryRun) {
-            printPlan(context.serverDir, context.tomlFile, componentName, before, diagnose)
+            printPlan(context.serverDir, componentRoot, context.tomlFile, componentName, before, diagnose)
             return
         }
         ComponentResolver.materializeAuthoredFiles(context.tomlFile, context.serverDir, context.toml)
 
         val layout = ServerLayout.forInstance(context.serverDir)
         layout.ensure()
-        PluginRouter.routeAll(context.serverDir, layout.packagePluginsDir, effective.plugins)
+        PluginRouter.routeAll(context.serverDir, layout.pluginCacheDir, effective.plugins)
         var currentToml = effective
         for (entry in effective.plugins) {
             try {
                 currentToml = PluginDependencyChecker.checkAndResolve(
                     context.serverDir,
-                    layout.packagePluginsDir,
+                    layout.pluginCacheDir,
                     context.tomlFile,
                     currentToml,
                     entry.source,
@@ -64,6 +65,7 @@ object ComponentService {
                 Log.info("Failed to check/resolve dependencies for \"${entry.id}\": ${exception.message}, continuing")
             }
         }
+        PluginActivationService.sync(context.serverDir, currentToml)
         try {
             ConfigurationOverrideService.reconcile(context.serverDir, currentToml, context.serverDir)
         } catch (exception: Exception) {
@@ -74,7 +76,7 @@ object ComponentService {
         }
 
         val after = read(context.tomlFile, componentName, ref.path)
-        val changed = beforeFingerprint != fingerprint(context.tomlFile.parent.resolve(ref.path).normalize(), after)
+        val changed = beforeFingerprint != fingerprint(componentRoot, after)
         if (changed && isRunning(context.serverDir)) RconClient.execute(context.serverDir, after.reloads)
         else if (changed && after.reloads.isNotEmpty()) Log.info("Server is not running; skipped ${after.reloads.size} reload command(s)")
         else if (!changed) Log.info("Component '$componentName' is unchanged")
@@ -82,11 +84,7 @@ object ComponentService {
     }
 
     private fun read(manifest: Path, name: String, relativePath: String): ComponentManifest {
-        val directory = manifest.parent.resolve(relativePath).normalize()
-        if (!directory.startsWith(manifest.parent.normalize())) {
-            throw JarletServiceException.InvalidInput("Component '$name' path escapes the template directory")
-        }
-        return ComponentResolver.readManifest(directory.resolve("component.toml"), name)
+        return ComponentResolver.readManifest(ComponentResolver.componentRoot(manifest, name, relativePath).resolve("component.toml"), name)
     }
 
     private fun isRunning(serverDir: Path): Boolean {
@@ -96,7 +94,7 @@ object ComponentService {
         return pid != null && ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
     }
 
-    private fun printPlan(serverDir: Path, manifestFile: Path, componentName: String, manifest: ComponentManifest, diagnose: Boolean) {
+    private fun printPlan(serverDir: Path, componentRoot: Path, manifestFile: Path, componentName: String, manifest: ComponentManifest, diagnose: Boolean) {
         Log.info("Dry run: $componentName")
         val errors = mutableListOf<String>()
         if (manifest.plugins.isNotEmpty()) {
@@ -119,7 +117,7 @@ object ComponentService {
             }
         }
         manifest.files.forEach { file ->
-            val source = manifestFile.parent.resolve(file.source).normalize()
+            val source = componentRoot.resolve(file.source).normalize()
             val target = serverDir.resolve(file.target).normalize()
             val status = when {
                 !Files.exists(source) -> {

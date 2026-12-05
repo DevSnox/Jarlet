@@ -58,7 +58,7 @@ class RemoveCommandTest : CommandTestSupport() {
         )
         val tomlFile = writeServerToml("myserver", defaultToml(plugins = listOf(declared)))
         val serverDir = tomlFile.parent
-        val pluginsDir = Files.createDirectories(ServerLayout.forInstance(serverDir).packagePluginsDir)
+        val pluginsDir = Files.createDirectories(ServerLayout.forInstance(serverDir).pluginCacheDir)
         val jarFile = pluginsDir.resolve("EssentialsX.jar")
         Files.writeString(jarFile, "fake jar bytes")
         PluginStateStore.write(

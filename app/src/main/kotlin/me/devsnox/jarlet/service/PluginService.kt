@@ -4,6 +4,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import me.devsnox.jarlet.Log
 import me.devsnox.jarlet.config.JarletToml
+import me.devsnox.jarlet.config.ComponentResolver
 import me.devsnox.jarlet.config.PluginStateStore
 import me.devsnox.jarlet.config.SysConfig
 import me.devsnox.jarlet.config.write
@@ -112,9 +113,13 @@ object PluginService {
                     policyDisplay = policyDisplay(d.policy),
                 )
             }
-            // Sorted by the raw declared id (not the display string above)
-            // so caching a Spiget name doesn't reshuffle row order.
-            .sortedWith(compareBy({ it.source }, { it.sortId }))
+            // Sort by the human-readable display name. Source and raw id are
+            // stable tie-breakers for duplicate display names.
+            .sortedWith(
+                compareBy<PluginRow> { it.id.lowercase() }
+                    .thenBy { it.sourceDisplay.lowercase() }
+                    .thenBy { it.sortId.lowercase() },
+            )
 
         if (merged.isEmpty()) {
             return PluginListResult(emptyList(), page = page, totalPages = 0, count = 0, all = all)
@@ -162,10 +167,11 @@ object PluginService {
         }
 
         val (serverDir, tomlFile, toml) = resolveServerToml(name)
+        val effectiveToml = ComponentResolver.resolve(tomlFile, toml)
 
         val layout = ServerLayout.forInstance(serverDir)
         layout.ensure()
-        val pluginsDir = layout.packagePluginsDir
+        val pluginsDir = layout.pluginCacheDir
         Files.createDirectories(pluginsDir)
 
         val policy = if (pin != null) {
@@ -175,12 +181,13 @@ object PluginService {
         }
 
         val declaration = PluginDeclarer.declareAndRoute(
-            serverDir, pluginsDir, tomlFile, toml, identifier, sourceOverride, policy, trust,
+            serverDir, pluginsDir, tomlFile, toml, identifier, sourceOverride, policy, trust, effectiveToml,
         )
 
         val dependencies = PluginDependencyChecker.checkAndResolve(
             serverDir, pluginsDir, tomlFile, declaration.toml, declaration.source, declaration.id, resolveDependencies, trust,
         )
+        PluginActivationService.sync(serverDir, ComponentResolver.resolve(tomlFile, dependencies.toml))
 
         return PluginAddResult(declaration.source, declaration.id, tomlFile, dependencies)
     }
@@ -194,15 +201,36 @@ object PluginService {
      */
     fun remove(name: String?, identifier: String): PluginRemoveResult {
         val (serverDir, tomlFile, toml) = resolveServerToml(name)
+        val effectiveToml = ComponentResolver.resolve(tomlFile, toml)
 
         val layout = ServerLayout.forInstance(serverDir)
         layout.ensure()
-        val pluginsDir = layout.packagePluginsDir
+        val pluginsDir = layout.pluginCacheDir
         Files.createDirectories(pluginsDir)
 
-        val resolved = SourceResolver.resolveDeclaredIdentifier(toml, identifier, "remove")
+        val resolved = SourceResolver.resolveDeclaredIdentifier(effectiveToml, identifier, "remove")
         val source = resolved.source
         val id = resolved.id
+
+        val componentOwner = ComponentResolver.findPluginOwner(tomlFile, toml, source, id)
+        if (componentOwner != null) {
+            ComponentResolver.removePlugin(componentOwner.manifestPath, source, id)
+            val remaining = ComponentResolver.resolve(tomlFile, JarletToml.read(tomlFile)).plugins
+                .any { it.source == source && it.id.equals(id, ignoreCase = true) }
+            val installed = PluginStateStore.read(serverDir, source, id)
+            var deletedJarFile: Path? = null
+            if (!remaining && installed != null) {
+                val jarFile = pluginsDir.resolve(installed.file)
+                if (Files.isRegularFile(jarFile)) {
+                    Files.delete(jarFile)
+                    deletedJarFile = jarFile
+                }
+                PluginStateStore.remove(serverDir, source, id)
+            }
+            PluginActivationService.sync(serverDir, ComponentResolver.resolve(tomlFile, JarletToml.read(tomlFile)))
+            Log.info("Removed \"$id\" from component '${componentOwner.name}'")
+            return PluginRemoveResult(source, id, componentOwner.manifestPath, deletedJarFile)
+        }
 
         val updatedToml = toml.copy(plugins = toml.plugins.filterNot { it.source == source && it.id == id })
 
@@ -220,6 +248,7 @@ object PluginService {
         }
 
         PluginStateStore.remove(serverDir, source, id)
+        PluginActivationService.sync(serverDir, ComponentResolver.resolve(tomlFile, JarletToml.read(tomlFile)))
 
         return PluginRemoveResult(source, id, tomlFile, deletedJarFile)
     }
@@ -232,11 +261,12 @@ object PluginService {
      * propagated, same as the underlying routing.
      */
     fun update(name: String?, identifier: String, trust: Boolean, resolveDependencies: Boolean): PluginUpdateResult {
-        val (serverDir, tomlFile, toml) = resolveServerToml(name)
+        val (serverDir, tomlFile, rawToml) = resolveServerToml(name)
+        val toml = ComponentResolver.resolve(tomlFile, rawToml)
 
         val layout = ServerLayout.forInstance(serverDir)
         layout.ensure()
-        val pluginsDir = layout.packagePluginsDir
+        val pluginsDir = layout.pluginCacheDir
         Files.createDirectories(pluginsDir)
 
         if (identifier == "*") {
@@ -255,6 +285,7 @@ object PluginService {
                     Log.info("""Failed to check/resolve dependencies for "${entry.id}" (${entry.source}): ${e.message}, continuing""")
                 }
             }
+            PluginActivationService.sync(serverDir, currentToml)
             return PluginUpdateResult(tomlFile, outcomes)
         }
 
@@ -264,6 +295,7 @@ object PluginService {
         val outcome = PluginDependencyChecker.checkAndResolve(
             serverDir, pluginsDir, tomlFile, toml, resolved.source, resolved.id, resolveDependencies, trust,
         )
+        PluginActivationService.sync(serverDir, ComponentResolver.resolve(tomlFile, outcome.toml))
         return PluginUpdateResult(tomlFile, listOf(outcome))
     }
 
@@ -281,9 +313,16 @@ object PluginService {
             throw JarletServiceException.InvalidInput("--track must be \"minor\" or \"patch\"")
         }
 
-        val (_, tomlFile, toml) = resolveServerToml(name)
+        val (_, tomlFile, rawToml) = resolveServerToml(name)
+        val toml = ComponentResolver.resolve(tomlFile, rawToml)
 
         val resolved = SourceResolver.resolveDeclaredIdentifier(toml, identifier, "track")
+        ComponentResolver.findPluginOwner(tomlFile, rawToml, resolved.source, resolved.id)?.let { owner ->
+            throw JarletServiceException.InvalidInput(
+                "Plugin '${resolved.id}' is declared by component '${owner.name}' at ${owner.manifestPath}; " +
+                    "change its policy in that component manifest",
+            )
+        }
 
         val newPolicy = when {
             pin != null -> JarletToml.Policy(pin = pin)

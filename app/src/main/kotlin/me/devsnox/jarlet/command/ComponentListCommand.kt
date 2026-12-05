@@ -18,11 +18,9 @@ class ComponentListCommand : JarletCommand(name = "list") {
             Log.info("No components declared")
             return@serverCommandBody
         }
-        components.forEach { component ->
-            val state = if (component.enabled) "enabled" else "disabled"
-            val description = component.description?.let { " - $it" } ?: ""
-            val depends = component.depends.takeIf { it.isNotEmpty() }?.let { " (depends: ${it.joinToString(", ")})" } ?: ""
-            Log.info("${component.name} [$state]$depends$description")
-        }
+        val active = components.filter { it.enabled }.map { it.name }.sorted()
+        val inactive = components.filterNot { it.enabled }.map { it.name }.sorted()
+        Log.info("Active (${active.size}): ${active.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "-"}")
+        Log.info("Inactive (${inactive.size}): ${inactive.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "-"}")
     }
 }

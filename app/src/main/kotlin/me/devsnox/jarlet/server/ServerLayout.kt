@@ -12,6 +12,8 @@ data class ServerLayout(
     val stateDir: Path = if (vanilla) instanceDir.resolve(".jarlet") else instanceDir.resolve(".jarlet/state")
     val packagesDir: Path = if (vanilla) instanceDir else instanceDir.resolve(".jarlet/packages")
     val packagePluginsDir: Path = packagesDir.resolve("plugins")
+    /** Download cache; never exposed to the Minecraft process. */
+    val pluginCacheDir: Path = if (vanilla) packagePluginsDir else instanceDir.resolve(".jarlet/cache/plugins")
     val runtimeDir: Path = if (vanilla) instanceDir else instanceDir.resolve(".jarlet/runtime")
     val serverJar: Path = packagesDir.resolve("server.jar")
     val configDir: Path = if (vanilla) instanceDir else instanceDir.resolve("config")
@@ -26,6 +28,7 @@ data class ServerLayout(
         Files.createDirectories(stateDir)
         Files.createDirectories(packagesDir)
         Files.createDirectories(packagePluginsDir)
+        Files.createDirectories(pluginCacheDir)
         Files.createDirectories(runtimeDir)
         Files.createDirectories(configDir)
         if (!vanilla) {

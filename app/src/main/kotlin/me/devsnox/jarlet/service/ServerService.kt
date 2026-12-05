@@ -207,7 +207,7 @@ object ServerService {
             throw JarletServiceException.OperationFailed("server.jar installation failed")
         }
 
-        val pluginsDir = layout.packagePluginsDir
+        val pluginsDir = layout.pluginCacheDir
         Files.createDirectories(pluginsDir)
         PluginRouter.routeAll(serverDir, pluginsDir, toml.plugins, trustRequested = false)
         var currentToml = toml
@@ -221,6 +221,7 @@ object ServerService {
                 Log.info("""Failed to check/resolve dependencies for "${entry.id}" (${entry.source}): ${e.message}, continuing""")
             }
         }
+        PluginActivationService.sync(serverDir, currentToml)
 
         try {
             ConfigurationOverrideService.reconcile(

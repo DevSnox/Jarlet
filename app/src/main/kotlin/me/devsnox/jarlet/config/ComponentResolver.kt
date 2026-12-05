@@ -29,6 +29,8 @@ data class ResolvedAuthoredFile(
     val owner: String,
 )
 
+data class ComponentPluginOwner(val name: String, val manifestPath: Path)
+
 @Serializable
 private data class AuthoredFileState(
     val target: String,
@@ -40,6 +42,54 @@ private data class AuthoredFileState(
 
 /** Resolves enabled local components and composes their package/config declarations. */
 object ComponentResolver {
+    /** Resolves a component directory relative to the declaring template manifest. */
+    fun componentRoot(manifest: Path, name: String, relativePath: String): Path {
+        val templateRoot = manifest.toAbsolutePath().normalize().parent
+            ?: throw JarletServiceException.InvalidInput("Could not resolve template root for $manifest")
+        val directory = templateRoot.resolve(relativePath).normalize()
+        if (!directory.startsWith(templateRoot)) {
+            throw JarletServiceException.InvalidInput("Component '$name' path escapes the template directory")
+        }
+        return directory
+    }
+
+    fun findPluginOwner(manifestPath: Path, template: JarletToml, source: String, id: String): ComponentPluginOwner? {
+        val root = manifestPath.toAbsolutePath().normalize().parent ?: return null
+        for ((name, ref) in template.components) {
+            val componentManifest = root.resolve(ref.path).normalize().resolve("component.toml")
+            if (!Files.isRegularFile(componentManifest)) continue
+            val manifest = readManifest(componentManifest, name)
+            if (manifest.plugins.any { it.source == source && it.id.equals(id, ignoreCase = true) }) {
+                return ComponentPluginOwner(name, componentManifest)
+            }
+        }
+        return null
+    }
+
+    /** Removes one component-owned plugin block while preserving the rest of the manifest text. */
+    fun removePlugin(manifestPath: Path, source: String, id: String) {
+        val text = Files.readString(manifestPath)
+        val lines = text.split("\\n").toMutableList()
+        val starts = lines.indices.filter { lines[it].trim() == "[[plugins]]" }
+        for (index in starts.asReversed()) {
+            val end = ((index + 1)..<lines.size).firstOrNull { lines[it].trim().startsWith("[") } ?: lines.size
+            val block = lines.subList(index, end).joinToString("\\n")
+            val parsed = Toml.parse(block)
+            val plugins = parsed.getArray("plugins") ?: continue
+            val matches = (0 until plugins.size()).any { entry ->
+                val table = plugins.getTable(entry)
+                table.getString("source") == source && table.getString("id")?.equals(id, ignoreCase = true) == true
+            }
+            if (matches) {
+                lines.subList(index, end).clear()
+                while (index < lines.size && lines[index].isBlank()) lines.removeAt(index)
+                Files.writeString(manifestPath, lines.joinToString("\\n"))
+                return
+            }
+        }
+        throw JarletServiceException.NotFound("Plugin '$id' is not declared in component manifest $manifestPath")
+    }
+
     fun resolve(manifestPath: Path, template: JarletToml): JarletToml {
         if (template.components.isEmpty()) return template
         val root = manifestPath.toAbsolutePath().normalize().parent

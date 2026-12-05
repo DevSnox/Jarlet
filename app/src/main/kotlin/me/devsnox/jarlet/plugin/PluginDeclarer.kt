@@ -52,6 +52,7 @@ object PluginDeclarer {
         sourceOverride: String?,
         policy: JarletToml.Policy,
         trustRequested: Boolean,
+        effectiveToml: JarletToml? = null,
     ): Declaration {
         val (source, id) = if (sourceOverride != null) {
             SourceResolver.validateSourceIdShape(sourceOverride, identifier)
@@ -62,7 +63,7 @@ object PluginDeclarer {
             resolved.source to resolved.id
         }
 
-        SourceResolver.checkIdAvailable(toml, id)
+        SourceResolver.checkIdAvailable(effectiveToml ?: toml, id)
 
         val updatedToml = toml.copy(plugins = toml.plugins + JarletToml.Plugin(source = source, id = id, policy = policy))
 

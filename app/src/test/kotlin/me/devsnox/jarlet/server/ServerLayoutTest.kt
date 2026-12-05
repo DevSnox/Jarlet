@@ -15,6 +15,9 @@ class ServerLayoutTest {
 
             assertEquals(instance.resolve(".jarlet/packages/server.jar"), layout.serverJar)
             assertEquals(instance.resolve(".jarlet/runtime"), layout.runtimeDir)
+            assertEquals(instance.resolve(".jarlet/cache/plugins"), layout.pluginCacheDir)
+            assertEquals(instance.resolve(".jarlet/packages/plugins"), layout.packagePluginsDir)
+            assertTrue(layout.pluginCacheDir != layout.packagePluginsDir)
             assertEquals(instance.resolve(".jarlet/state/server.pid"), layout.pidFile)
             assertTrue(Files.isSymbolicLink(instance.resolve("logs")))
             assertTrue(Files.isSymbolicLink(instance.resolve("data/ops.json")))

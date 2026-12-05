@@ -325,7 +325,7 @@ object ConfigurationOverrideService {
         val parts = relative.replace('\\', '/').split('/')
         if (parts.size < 3 || parts[0] != "plugins") return null
         val plugin = parts[1]
-        val packageDir = ServerLayout.forInstance(instanceDir).packagePluginsDir
+        val packageDir = ServerLayout.forInstance(instanceDir).pluginCacheDir
         val jar = Files.list(packageDir).use { paths ->
             paths.filter { it.fileName.toString().endsWith(".jar") && it.fileName.toString().substringBeforeLast('.').equals(plugin, true) }
                 .findFirst().orElse(null)
