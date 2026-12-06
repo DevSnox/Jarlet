@@ -57,12 +57,11 @@ object ComponentService {
 
         val layout = ServerLayout.forInstance(context.serverDir)
         layout.ensure()
-        // Package activation is a property of the complete enabled template, not
-        // just the component being updated. A scoped update must not deactivate
-        // packages owned by other enabled components.
-        PluginRouter.routeAll(context.serverDir, layout.pluginCacheDir, allEffective.plugins)
-        var currentToml = allEffective
-        for (entry in allEffective.plugins) {
+        // Remote reconciliation is scoped to the selected component and its
+        // dependencies. Unrelated components stay offline during this update.
+        PluginRouter.routeAll(context.serverDir, layout.pluginCacheDir, effective.plugins)
+        var currentToml = effective
+        for (entry in effective.plugins) {
             try {
                 currentToml = PluginDependencyChecker.checkAndResolve(
                     context.serverDir,
@@ -78,7 +77,9 @@ object ComponentService {
                 Log.info("Failed to check/resolve dependencies for \"${entry.id}\": ${exception.message}, continuing")
             }
         }
-        PluginActivationService.sync(context.serverDir, currentToml)
+        // Activation still uses the complete enabled template so a scoped
+        // update cannot deactivate packages owned by other components.
+        PluginActivationService.sync(context.serverDir, allEffective)
         try {
             ConfigurationOverrideService.reconcile(context.serverDir, allEffective, context.serverDir)
         } catch (exception: Exception) {
