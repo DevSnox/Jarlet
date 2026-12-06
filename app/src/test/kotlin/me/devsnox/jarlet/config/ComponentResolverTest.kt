@@ -59,6 +59,33 @@ class ComponentResolverTest {
     }
 
     @Test
+    fun `scoped component resolution excludes unrelated package declarations`() {
+        root = Files.createTempDirectory("jarlet-components-")
+        writeComponent("basics", """
+            [[plugins]]
+            source = "github"
+            id = "owner/basics"
+        """.trimIndent())
+        writeComponent("seasonal", """
+            [[plugins]]
+            source = "github"
+            id = "owner/seasonal"
+        """.trimIndent())
+
+        val template = baseTemplate(
+            mapOf(
+                "basics" to JarletToml.ComponentRef("components/basics"),
+                "seasonal" to JarletToml.ComponentRef("components/seasonal"),
+            ),
+        )
+
+        val scoped = ComponentResolver.resolveComponent(root.resolve("jarlet.toml"), template, "seasonal")
+
+        assertEquals(listOf("owner/seasonal"), scoped.toml.plugins.map { it.id })
+        assertEquals(2, ComponentResolver.resolve(root.resolve("jarlet.toml"), template).plugins.size)
+    }
+
+    @Test
     fun `rejects disabled dependencies`() {
         root = Files.createTempDirectory("jarlet-components-")
         writeComponent("economy", "[component]")
