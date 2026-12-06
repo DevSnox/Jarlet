@@ -299,6 +299,7 @@ jarlet copy-environment prod test package.plugin.* data.world.*
 - Initialize-once authored content with safe ownership restoration
 - Instance-local credential references for secrets
 - Declared plugin reload commands through local RCON
+- Compact normal output; use `--debug` for cache hits and optional dependency notes
 - Component dry runs, diagnostics, and template-aware errors
 - Foreground and background server lifecycle management
 - Standard or Jarlet-managed instance filesystem layouts

@@ -206,7 +206,7 @@ object HangarAdapter : PluginSourceAdapter {
 
         val installed = PluginStateStore.read(serverDir, sourceName, slug)?.versionName
         if (installed == targetVersion) {
-            Log.info("\"$slug\" is already up to date ($targetVersion)")
+            Log.debug("\"$slug\" is already up to date ($targetVersion)")
             return
         }
 

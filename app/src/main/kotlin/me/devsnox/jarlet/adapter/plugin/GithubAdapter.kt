@@ -236,7 +236,7 @@ object GithubAdapter : PluginSourceAdapter, PluginUrlMatcher {
 
         val installed = PluginStateStore.read(serverDir, sourceName, id)?.versionName
         if (installed == tagName) {
-            Log.info("\"$id\" is already up to date ($tagName)")
+            Log.debug("\"$id\" is already up to date ($tagName)")
             return
         }
 

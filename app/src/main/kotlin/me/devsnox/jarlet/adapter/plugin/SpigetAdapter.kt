@@ -338,7 +338,7 @@ object SpigetAdapter : PluginSourceAdapter {
         // is the authoritative identity, so it's what's stored here.
         val installed = PluginStateStore.read(serverDir, sourceName, id)?.versionName
         if (installed == targetUuid) {
-            Log.info("\"$label\" is already up to date ($displayVersion)")
+            Log.debug("\"$label\" is already up to date ($displayVersion)")
             return
         }
 

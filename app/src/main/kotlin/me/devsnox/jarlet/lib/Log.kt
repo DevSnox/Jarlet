@@ -32,6 +32,13 @@ import java.io.PrintStream
  * writing to the real streams.
  */
 object Log {
+    private const val RESET = "\u001B[0m"
+    private const val YELLOW = "\u001B[33m"
+    private const val RED = "\u001B[31m"
+
+    private val colorsEnabled: Boolean
+        get() = System.console() != null && System.getenv("NO_COLOR") == null
+
     var debugEnabled: Boolean = false
         private set
 
@@ -50,6 +57,9 @@ object Log {
     /** Always-shown, normal successful-path output (declaration confirmations, install summaries, etc). Written to stdout. */
     fun info(message: String) = out.println(message)
 
-    fun warn(message: String) = err.println("Warning: $message")
-    fun error(message: String) = err.println("Error: $message")
+    fun warn(message: String) = err.println(style("Warning: $message", YELLOW))
+    fun error(message: String) = err.println(style("Error: $message", RED))
+
+    private fun style(message: String, color: String): String =
+        if (colorsEnabled) "$color$message$RESET" else message
 }

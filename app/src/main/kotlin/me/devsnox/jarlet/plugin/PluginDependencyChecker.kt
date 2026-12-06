@@ -87,10 +87,10 @@ object PluginDependencyChecker {
 
         for (dep in missingHard) {
             val suffix = if (resolveDependencies) "" else " (pass --resolve-dependencies to install it automatically)"
-            Log.info("""Warning: required dependency "$dep" of "$id" is not declared for this server; "$id" will fail to load without it$suffix""")
+            Log.warn("""Required dependency "$dep" of "$id" is not declared for this server; "$id" will fail to load without it$suffix""")
         }
         for (dep in missingSoft) {
-            Log.info("""Note: optional dependency "$dep" of "$id" is not declared for this server; "$id" will still load, but functionality relying on "$dep" may be unavailable""")
+            Log.debug("""Note: optional dependency "$dep" of "$id" is not declared for this server; "$id" will still load, but functionality relying on "$dep" may be unavailable""")
         }
 
         if (!resolveDependencies) return DependencyCheckOutcome(currentToml, missingHard, missingSoft, emptyList())

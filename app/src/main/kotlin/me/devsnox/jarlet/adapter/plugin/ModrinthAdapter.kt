@@ -100,7 +100,7 @@ object ModrinthAdapter : PluginSourceAdapter, PluginUrlMatcher {
 
         val installed = PluginStateStore.read(serverDir, sourceName, id)
         if (installed?.versionName == version.id) {
-            Log.info("\"$id\" is already up to date (${version.versionNumber ?: version.id})")
+            Log.debug("\"$id\" is already up to date (${version.versionNumber ?: version.id})")
             return
         }
 
