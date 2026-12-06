@@ -4,6 +4,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import me.devsnox.jarlet.config.JarletToml
 import me.devsnox.jarlet.config.PluginStateStore
+import me.devsnox.jarlet.Log
 import java.nio.file.Path
 
 /**
@@ -76,10 +77,17 @@ object ExternalUrlRedirector {
         // Keep the declared source identity usable by activation. The target
         // adapter owns the verified download, but the template still declares
         // the original source/id (for example spiget:9089).
-        val targetState = PluginStateStore.read(serverDir, redirect.source, redirect.id) ?: return
+        val targetState = PluginStateStore.read(serverDir, redirect.source, redirect.id)
+        if (targetState == null) {
+            Log.warn("Redirected package ${redirect.source}:${redirect.id} installed without state; cannot link it to ${declaringSource}:${declaringId}")
+            return
+        }
         val targetCache = PluginCacheDirectory.forPlugin(pluginsDir, redirect.source, redirect.id)
             .resolve(targetState.file)
-        if (!Files.isRegularFile(targetCache)) return
+        if (!Files.isRegularFile(targetCache)) {
+            Log.warn("Redirected package state points to a missing cache file: $targetCache")
+            return
+        }
 
         val declaredCacheDir = PluginCacheDirectory.forPlugin(pluginsDir, declaringSource, declaringId)
         Files.createDirectories(declaredCacheDir)
@@ -92,5 +100,6 @@ object ExternalUrlRedirector {
             serverDir,
             targetState.copy(source = declaringSource, id = declaringId),
         )
+        Log.debug("Linked redirected package ${redirect.source}:${redirect.id} as ${declaringSource}:${declaringId}")
     }
 }
