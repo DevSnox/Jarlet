@@ -77,6 +77,23 @@ object ExternalUrlRedirector {
         // Keep the declared source identity usable by activation. The target
         // adapter owns the verified download, but the template still declares
         // the original source/id (for example spiget:9089).
+        mirrorRedirectedPackage(
+            redirect,
+            declaringSource,
+            declaringId,
+            serverDir,
+            pluginsDir,
+        )
+    }
+
+    /** Mirrors a verified target package under the identity declared by the user. */
+    internal fun mirrorRedirectedPackage(
+        redirect: Redirect,
+        declaringSource: String,
+        declaringId: String,
+        serverDir: Path,
+        pluginsDir: Path,
+    ) {
         val targetState = PluginStateStore.read(serverDir, redirect.source, redirect.id)
         if (targetState == null) {
             Log.warn("Redirected package ${redirect.source}:${redirect.id} installed without state; cannot link it to ${declaringSource}:${declaringId}")
