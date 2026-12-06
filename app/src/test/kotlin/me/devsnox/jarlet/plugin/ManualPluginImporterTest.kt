@@ -16,7 +16,7 @@ class ManualPluginImporterTest {
     @Test
     fun `imports matching Spiget jar into global cache and records state`() {
         withFixture { instance, globalHome, layout ->
-            writeSpigetMetadata(instance, "4510", "LightAPI")
+            writeSpigetMetadata(instance, "4510", "LightAPI | Dynamic lighting API")
             val intakeJar = globalHome.resolve("import/plugins/LightAPI.jar")
             writePluginJar(intakeJar, "LightAPI", "5.3.0")
 

@@ -25,7 +25,7 @@ object ManualPluginImporter {
                 .map { path -> path to PluginYamlReader.read(path) }
                 .filter { (_, info) -> info != null }
                 .map { (path, info) -> path to info!! }
-                .filter { (_, info) -> normalize(info.name) == normalize(expectedName) }
+                .filter { (_, info) -> matchesDisplayName(info.name, expectedName) }
                 .toList()
         }
         if (candidates.size != 1) {
@@ -55,4 +55,11 @@ object ManualPluginImporter {
     }
 
     private fun normalize(value: String): String = value.lowercase().replace(Regex("[^a-z0-9]"), "")
+
+    /** Spiget titles often append a description after the plugin's real name. */
+    private fun matchesDisplayName(pluginName: String, spigetTitle: String): Boolean {
+        val plugin = normalize(pluginName)
+        val title = normalize(spigetTitle)
+        return plugin == title || title.startsWith(plugin)
+    }
 }
