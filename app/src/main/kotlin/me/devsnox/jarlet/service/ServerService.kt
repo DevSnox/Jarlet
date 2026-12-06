@@ -259,8 +259,6 @@ object ServerService {
             Files.deleteIfExists(pidFile)
         }
 
-        Log.info("Starting ${server.packageInfo.name} ${server.packageInfo.version} with ${server.runtime.memory} memory")
-
         val command = layout.startupCommand(
             server.runtime.memory,
             server.packageInfo.name,

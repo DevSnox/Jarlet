@@ -37,7 +37,13 @@ class StartCommand : JarletCommand(name = "start") {
     private val acceptEula: Boolean by option("--accept-eula").flag()
 
     override fun run() = serverCommandBody {
-        val preparation = ServerService.prepareStart(name, templateFile, acceptEula)
+        Log.beginStartupSummary()
+        val preparation = try {
+            ServerService.prepareStart(name, templateFile, acceptEula)
+        } finally {
+            Log.endStartupSummary()
+        }
+        Log.info("Starting ${preparation.toml.server.packageInfo.name} ${preparation.toml.server.packageInfo.version} with ${preparation.toml.server.runtime.memory} memory")
 
         if (foreground) {
             val layout = ServerLayout.forInstance(preparation.serverDir)

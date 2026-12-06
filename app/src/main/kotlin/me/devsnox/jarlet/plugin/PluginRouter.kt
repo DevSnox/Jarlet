@@ -73,6 +73,11 @@ object PluginRouter {
             }
         }
 
+        if (localOnly) {
+            Log.warn("Package \"$id\" ($source) is not available in local cache; run `jarlet plugin update $id` to retry")
+            return
+        }
+
         adapter.process(
             serverDir,
             pluginCache,

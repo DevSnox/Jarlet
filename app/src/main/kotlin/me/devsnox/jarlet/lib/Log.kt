@@ -45,6 +45,8 @@ object Log {
     var out: PrintStream = System.out
     var err: PrintStream = System.err
 
+    private var startupSummary: StartupSummary? = null
+
     fun enableDebug() {
         debugEnabled = true
     }
@@ -55,11 +57,91 @@ object Log {
     }
 
     /** Always-shown, normal successful-path output (declaration confirmations, install summaries, etc). Written to stdout. */
-    fun info(message: String) = out.println(message)
+    fun info(message: String) {
+        val summary = startupSummary
+        if (summary != null) {
+            when {
+                message.startsWith("Downloading ") -> {
+                    summary.downloads++
+                    return
+                }
+                message.startsWith("Installed ") -> {
+                    summary.installed++
+                    return
+                }
+                message.contains(" is already up to date") -> {
+                    summary.current++
+                    return
+                }
+                message.startsWith("Failed to update ") -> {
+                    summary.failures += message
+                    summary.packageIssues += quotedName(message)
+                    return
+                }
+            }
+        }
+        out.println(message)
+    }
 
-    fun warn(message: String) = err.println(style("Warning: $message", YELLOW))
+    fun beginStartupSummary() {
+        startupSummary = StartupSummary()
+    }
+
+    fun endStartupSummary() {
+        val summary = startupSummary ?: return
+        startupSummary = null
+        val unavailable = summary.packageIssues.distinct()
+        val total = summary.installed + summary.current + unavailable.size
+        if (total > 0) {
+            info("Packages: $total checked, ${summary.installed} installed, ${summary.current} current" +
+                if (unavailable.isEmpty()) "" else ", ${unavailable.size} unavailable")
+        }
+        if (unavailable.isNotEmpty()) {
+            warn("Unavailable: ${unavailable.joinToString(", ")}. Run `jarlet plugin update <name>` to retry")
+            summary.failures.forEach { failure -> debug("startup package failure: $failure") }
+            summary.skippedFailures.forEach { failure -> debug("startup suppressed package failure: $failure") }
+        }
+        if (summary.configPreserved > 0) {
+            info("Configuration: ${summary.configPreserved} administrator change(s) preserved")
+        }
+    }
+
+    fun warn(message: String) {
+        val summary = startupSummary
+        if (summary != null) {
+            when {
+                message.startsWith("Skipping \"") && message.contains("previous ") -> {
+                    summary.packageIssues += quotedName(message)
+                    summary.skippedFailures += message
+                    return
+                }
+                message.startsWith("Package \"") && message.contains("not available in local cache") -> {
+                    summary.packageIssues += quotedName(message)
+                    return
+                }
+                message.startsWith("Managed values ") -> {
+                    summary.configPreserved++
+                    return
+                }
+            }
+        }
+        err.println(style("Warning: $message", YELLOW))
+    }
     fun error(message: String) = err.println(style("Error: $message", RED))
 
     private fun style(message: String, color: String): String =
         if (colorsEnabled) "$color$message$RESET" else message
+
+    private fun quotedName(message: String): String =
+        Regex("\\\"([^\\\"]+)\\\"").find(message)?.groupValues?.get(1) ?: "unknown"
+
+    private class StartupSummary {
+        var downloads: Int = 0
+        var installed: Int = 0
+        var current: Int = 0
+        val failures: MutableList<String> = mutableListOf()
+        val skippedFailures: MutableList<String> = mutableListOf()
+        val packageIssues: MutableList<String> = mutableListOf()
+        var configPreserved: Int = 0
+    }
 }

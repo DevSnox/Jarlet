@@ -299,7 +299,7 @@ jarlet copy-environment prod test package.plugin.* data.world.*
 - Initialize-once authored content with safe ownership restoration
 - Instance-local credential references for secrets
 - Declared plugin reload commands through local RCON
-- Compact normal output; use `--debug` for cache hits and optional dependency notes
+- Compact startup package summary; use `--debug` for cache hits and adapter details
 - Startup uses cached verified packages and downloads only missing artifacts
 - Manual Spiget JAR intake: drop matching JARs in `~/jarlet/import/plugins/`; normal startup/component updates accept them, while `jarlet plugin update` retries remotely
 - Component dry runs, diagnostics, and template-aware errors
