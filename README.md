@@ -55,12 +55,12 @@ If a provider redirects to a Cloudflare browser challenge, Jarlet reports that a
 
 ## Sources
 
-| Kind | Supported                                    |
-| --- |----------------------------------------------|
-| Server software | Paper                                        |
-| Plugins | Hangar, Spiget (SpigotMC), GitHub (Releases) |
+| Kind | Supported |
+| --- | --- |
+| Server software | Paper, Velocity via PaperMC |
+| Plugins | Hangar, Spiget/SpigotMC, GitHub Releases, Modrinth |
 
-Want another source? Open an issue.
+Downloads blocked by Cloudflare, premium-only resources, or HTML pages must be installed manually.
 
 ## Commands
 
@@ -105,7 +105,7 @@ Plugin commands resolve component declarations too. Removing a component-owned p
 
 ## Configuration
 
-Each server instance has its own `jarlet.toml`, generated from a template on `setup`. Names may be plain (`survival`) or namespaced (`prod/survival`); namespaced instances are stored under `JARLET_SERVERS_DIR/<environment>/<name>`. An optional `environments.toml` at the root can describe environment names without owning instance configuration. The bundled default template looks like this:
+Each instance has its own `jarlet.toml`. Use a plain instance name for normal use; optional environment namespaces are available when you need them. The basic template looks like this:
 
 ```toml
 [template]
@@ -128,13 +128,10 @@ online_mode = true
 [[plugins]]
 id = "WorldEdit"
 source = "hangar"
-
-[plugins.policy]
-channel = "Release"
-track = "channel"
+policy = { track = "channel", channel = "Release" }
 ```
 
-`policy` controls how updates are picked: `track = "channel"` follows a named release channel (`channel = "..."`), `track = "minor"`/`"patch"` stays within a semver bound, and `pin = "<exact version>"` locks to one version. `[server.policy]` and each plugin's `[plugins.policy]` work the same way.
+Policies either follow a channel, track minor/patch updates, or pin an exact version. Server and plugin policies use the same shape.
 
 Configuration overrides can declare only the values Jarlet should manage:
 
@@ -147,7 +144,7 @@ max-players = 50
 starting-balance = 100
 ```
 
-Jarlet uses an existing instance file first, then an explicit template file, then a conventional configuration bundled in the plugin JAR. If no source exists, it skips the override with a warning. It preserves unrelated values, records hashes and original managed values under `.jarlet/state/`, and avoids rewriting unchanged files.
+Source order is: existing instance file, explicit template file, plugin-bundled configuration, then an empty file containing declared values. Jarlet changes only declared values, preserves unrelated settings, records hashes and original values under `.jarlet/state/`, and warns when no source exists. Native serializers may rewrite comments or formatting.
 
 Local components are declared by folder in the template. Components are enabled by default, can depend on other components, and are resolved on every start:
 
@@ -157,7 +154,7 @@ economy = "./components/economy"
 christmas = { path = "./components/christmas", enabled = false }
 ```
 
-Each component folder contains a `component.toml`; `config` declarations and plugin declarations are resolved relative to the component folder. Component `priority` defaults to `0`; higher-priority configuration values win, while equal-priority conflicts fail.
+Each component folder contains a `component.toml`. Component-owned sources are relative to that component; component paths in the template are relative to the template. Priority defaults to `0`; higher priority wins and equal-priority conflicts fail.
 
 Templates and components may also provide complete authored files:
 
