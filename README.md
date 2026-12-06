@@ -208,7 +208,8 @@ and must be readable only by the server administrator (`chmod 600
 .jarlet/state/credentials.toml`).
 
 Components may request a plugin-specific reload command after the server has
-started:
+started. The command runs on every real `jarlet component update`, even when
+the component content is already unchanged; dry runs never execute it:
 
 ```toml
 [[reload]]

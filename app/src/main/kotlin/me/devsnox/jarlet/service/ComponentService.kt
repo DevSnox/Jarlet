@@ -87,8 +87,8 @@ object ComponentService {
 
         val after = read(context.tomlFile, componentName, ref.path)
         val changed = beforeFingerprint != fingerprint(componentRoot, after)
-        if (changed && isRunning(context.serverDir)) RconClient.execute(context.serverDir, after.reloads)
-        else if (changed && after.reloads.isNotEmpty()) Log.info("Server is not running; skipped ${after.reloads.size} reload command(s)")
+        if (isRunning(context.serverDir)) RconClient.execute(context.serverDir, after.reloads)
+        else if (after.reloads.isNotEmpty()) Log.info("Server is not running; skipped ${after.reloads.size} reload command(s)")
         if (changed) Log.info("Component '$componentName' updated")
         else Log.info("Component '$componentName' is unchanged")
     }

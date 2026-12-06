@@ -1,5 +1,6 @@
 package me.devsnox.jarlet.command
 
+import java.nio.file.Files
 import me.devsnox.jarlet.command.lib.JarletCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.ProgramResult
@@ -11,6 +12,7 @@ import me.devsnox.jarlet.Log
 import me.devsnox.jarlet.command.lib.serverCommandBody
 import me.devsnox.jarlet.service.JarletServiceException
 import me.devsnox.jarlet.service.ServerService
+import me.devsnox.jarlet.server.ServerLayout
 
 /**
  * `jarlet start <name> [template-file] [--foreground] [--accept-eula]`
@@ -38,11 +40,18 @@ class StartCommand : JarletCommand(name = "start") {
         val preparation = ServerService.prepareStart(name, templateFile, acceptEula)
 
         if (foreground) {
+            val layout = ServerLayout.forInstance(preparation.serverDir)
+            layout.ensure()
             val process = ProcessBuilder(preparation.command)
                 .directory(preparation.workingDirectory.toFile())
                 .inheritIO()
                 .start()
-            throw ProgramResult(process.waitFor())
+            Files.writeString(layout.pidFile, "${process.pid()}\n")
+            try {
+                throw ProgramResult(process.waitFor())
+            } finally {
+                Files.deleteIfExists(layout.pidFile)
+            }
         }
 
         when (val outcome = ServerService.startBackground(preparation)) {
