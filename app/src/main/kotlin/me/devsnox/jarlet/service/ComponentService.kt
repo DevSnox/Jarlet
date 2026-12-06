@@ -6,6 +6,7 @@ import java.security.MessageDigest
 import me.devsnox.jarlet.Log
 import me.devsnox.jarlet.config.ComponentManifest
 import me.devsnox.jarlet.config.ComponentResolver
+import me.devsnox.jarlet.config.ComponentStateStore
 import me.devsnox.jarlet.config.ConfigurationOverrideService
 import me.devsnox.jarlet.plugin.PluginDependencyChecker
 import me.devsnox.jarlet.plugin.PluginRouter
@@ -36,7 +37,9 @@ object ComponentService {
         if (!ref.enabled) throw JarletServiceException.InvalidInput("Component '$componentName' is disabled")
         val before = read(context.tomlFile, componentName, ref.path)
         val componentRoot = ComponentResolver.componentRoot(context.tomlFile, componentName, ref.path)
-        val beforeFingerprint = fingerprint(componentRoot, before)
+        val desiredFingerprint = fingerprint(componentRoot, before)
+        val sourceChanged = ComponentStateStore.fingerprint(context.serverDir, componentName) != desiredFingerprint
+        val targetChanged = authoredTargetsDiffer(context.serverDir, componentRoot, before)
 
         val allEffective = ComponentResolver.resolve(context.tomlFile, context.toml)
         val resolved = ComponentResolver.resolveComponent(context.tomlFile, context.toml, componentName)
@@ -86,7 +89,8 @@ object ComponentService {
         }
 
         val after = read(context.tomlFile, componentName, ref.path)
-        val changed = beforeFingerprint != fingerprint(componentRoot, after)
+        val changed = sourceChanged || targetChanged
+        ComponentStateStore.record(context.serverDir, componentName, desiredFingerprint)
         if (isRunning(context.serverDir)) RconClient.execute(context.serverDir, after.reloads)
         else if (after.reloads.isNotEmpty()) Log.info("Server is not running; skipped ${after.reloads.size} reload command(s)")
         if (changed) Log.info("Component '$componentName' updated")
@@ -191,4 +195,15 @@ object ComponentService {
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
+
+    private fun authoredTargetsDiffer(serverDir: Path, root: Path, manifest: ComponentManifest): Boolean =
+        manifest.files.any { file ->
+            val source = root.resolve(file.source).normalize()
+            val target = serverDir.resolve(file.target).normalize()
+            if (!Files.isRegularFile(source) || !Files.isRegularFile(target)) {
+                Files.isRegularFile(source) != Files.isRegularFile(target)
+            } else {
+                !Files.readAllBytes(source).contentEquals(Files.readAllBytes(target))
+            }
+        }
 }
