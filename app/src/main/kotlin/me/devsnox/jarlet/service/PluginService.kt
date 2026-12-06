@@ -271,7 +271,7 @@ object PluginService {
         Files.createDirectories(pluginsDir)
 
         if (identifier == "*") {
-            PluginRouter.routeAll(serverDir, pluginsDir, toml.plugins, trust)
+            PluginRouter.routeAll(serverDir, pluginsDir, toml.plugins, trust, forceRetry = true)
 
             var currentToml = toml
             val outcomes = mutableListOf<PluginDependencyChecker.DependencyCheckOutcome>()
@@ -290,7 +290,7 @@ object PluginService {
             return PluginUpdateResult(tomlFile, outcomes)
         }
 
-        PluginRouter.routeOne(serverDir, pluginsDir, toml, identifier, trust)
+        PluginRouter.routeOne(serverDir, pluginsDir, toml, identifier, trust, forceRetry = true)
 
         val resolved = SourceResolver.resolveDeclaredIdentifier(toml, identifier, "update")
         val outcome = PluginDependencyChecker.checkAndResolve(

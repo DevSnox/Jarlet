@@ -3,6 +3,7 @@ package me.devsnox.jarlet.plugin
 import java.nio.file.Files
 import java.nio.file.Path
 import me.devsnox.jarlet.Log
+import me.devsnox.jarlet.config.PackageFailureStore
 import me.devsnox.jarlet.config.PluginStateStore
 import me.devsnox.jarlet.config.JarletToml
 
@@ -30,6 +31,7 @@ object PluginRouter {
         id: String,
         policy: JarletToml.Policy,
         trustRequested: Boolean = false,
+        forceRetry: Boolean = false,
     ) {
         val adapter = AdapterRegistry.find(source)
         if (adapter == null) {
@@ -42,6 +44,12 @@ object PluginRouter {
         // cache layout: the adapter will take the normal download path again.
         val pluginCache = PluginCacheDirectory.forPlugin(pluginsDir, source, id)
         Files.createDirectories(pluginCache)
+
+        if (forceRetry) PackageFailureStore.clear(serverDir, source, id, policy)
+        else PackageFailureStore.shouldSuppress(serverDir, source, id, policy)?.let { failure ->
+            Log.warn("Skipping \"$id\": previous ${failure.category} failure (${failure.message}); run `jarlet plugin update $id` to retry")
+            return
+        }
 
         val installed = PluginStateStore.read(serverDir, source, id)
         if (installed != null) {
@@ -77,6 +85,7 @@ object PluginRouter {
         pluginsDir: Path,
         declared: List<JarletToml.Plugin>,
         trustRequested: Boolean = false,
+        forceRetry: Boolean = false,
     ) {
         if (declared.isEmpty()) {
             Log.info("No plugins declared")
@@ -85,8 +94,9 @@ object PluginRouter {
 
         for (entry in declared) {
             try {
-                route(serverDir, pluginsDir, entry.source, entry.id, entry.policy, trustRequested)
+                route(serverDir, pluginsDir, entry.source, entry.id, entry.policy, trustRequested, forceRetry)
             } catch (e: Exception) {
+                PackageFailureStore.record(serverDir, entry.source, entry.id, entry.policy, e)
                 Log.info("""Failed to update "${entry.id}" (${entry.source}): ${e.message}, continuing""")
             }
         }
@@ -105,10 +115,16 @@ object PluginRouter {
         toml: JarletToml,
         identifier: String,
         trustRequested: Boolean = false,
+        forceRetry: Boolean = false,
     ) {
         val resolved = SourceResolver.resolveDeclaredIdentifier(toml, identifier, "update")
         val entry = toml.plugins.first { it.source == resolved.source && it.id == resolved.id }
 
-        route(serverDir, pluginsDir, entry.source, entry.id, entry.policy, trustRequested)
+        try {
+            route(serverDir, pluginsDir, entry.source, entry.id, entry.policy, trustRequested, forceRetry)
+        } catch (e: Exception) {
+            PackageFailureStore.record(serverDir, entry.source, entry.id, entry.policy, e)
+            throw e
+        }
     }
 }
