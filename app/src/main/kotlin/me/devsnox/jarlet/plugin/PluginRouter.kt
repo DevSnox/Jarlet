@@ -46,8 +46,14 @@ object PluginRouter {
         val pluginCache = PluginCacheDirectory.forPlugin(pluginsDir, source, id)
         Files.createDirectories(pluginCache)
 
-        if (source == "spiget") {
+        val manuallyImported = source == "spiget" &&
             ManualPluginImporter.tryImportSpiget(serverDir, pluginsDir, id)
+        if (manuallyImported && !forceRetry) {
+            // A manually supplied artifact is the requested local fallback.
+            // Normal startup/component reconciliation must not immediately
+            // undo it with another remote download. Explicit `plugin update`
+            // passes forceRetry and is still allowed to check Spiget.
+            return
         }
 
         if (forceRetry) PackageFailureStore.clear(serverDir, source, id, policy)
