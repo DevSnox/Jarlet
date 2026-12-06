@@ -290,14 +290,37 @@ object PluginService {
             return PluginUpdateResult(tomlFile, outcomes)
         }
 
-        PluginRouter.routeOne(serverDir, pluginsDir, toml, identifier, trust, forceRetry = true)
-
-        val resolved = SourceResolver.resolveDeclaredIdentifier(toml, identifier, "update")
+        val resolved = resolveReadableIdentifier(serverDir, toml, identifier)
+        val entry = toml.plugins.first { it.source == resolved.source && it.id == resolved.id }
+        PluginRouter.route(
+            serverDir,
+            pluginsDir,
+            entry.source,
+            entry.id,
+            entry.policy,
+            trust,
+            forceRetry = true,
+        )
         val outcome = PluginDependencyChecker.checkAndResolve(
             serverDir, pluginsDir, tomlFile, toml, resolved.source, resolved.id, resolveDependencies, trust,
         )
         PluginActivationService.sync(serverDir, ComponentResolver.resolve(tomlFile, outcome.toml))
         return PluginUpdateResult(tomlFile, listOf(outcome))
+    }
+
+    /** Resolves the preferred human-facing name before falling back to raw ids. */
+    private fun resolveReadableIdentifier(serverDir: Path, toml: JarletToml, identifier: String): SourceResolver.Resolved {
+        val matches = toml.plugins.filter { plugin ->
+            val installedName = PluginStateStore.read(serverDir, plugin.source, plugin.id)?.displayName
+            val cachedName = AdapterRegistry.find(plugin.source)?.displayNameFor(serverDir, plugin.id)
+            installedName?.equals(identifier, ignoreCase = true) == true ||
+                cachedName?.equals(identifier, ignoreCase = true) == true
+        }
+        if (matches.size == 1) return SourceResolver.Resolved(matches.single().source, matches.single().id)
+        if (matches.size > 1) {
+            throw SourceResolver.ResolutionException("Plugin name '$identifier' matches more than one declared plugin")
+        }
+        return SourceResolver.resolveDeclaredIdentifier(toml, identifier, "update")
     }
 
     /**

@@ -76,7 +76,7 @@ jarlet install <package-version> [target] [package]
 jarlet plugin add [name] <identifier> [--pin <version> | --channel <name>] [--source <hangar|spiget|github|modrinth>]
                                             Declare and fetch a new plugin
 jarlet plugin remove [name] <identifier>  Undeclare a plugin and delete its installed jar
-jarlet plugin update [name] <identifier|*> Update one declared plugin, or all of them with *
+jarlet plugin update [name] <identifier|*> Update by readable plugin name, or all with *
                                             Explicitly retries previously suppressed downloads
 jarlet plugin list [name]                 List declared plugins; omitted name uses the current directory
 jarlet plugin status                      Check plugin source configuration and connectivity
