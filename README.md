@@ -301,6 +301,7 @@ jarlet copy-environment prod test package.plugin.* data.world.*
 - Declared plugin reload commands through local RCON
 - Compact normal output; use `--debug` for cache hits and optional dependency notes
 - Startup uses cached verified packages and downloads only missing artifacts
+- Manual Spiget JAR intake: drop matching JARs in `~/jarlet/import/plugins/`
 - Component dry runs, diagnostics, and template-aware errors
 - Foreground and background server lifecycle management
 - Standard or Jarlet-managed instance filesystem layouts

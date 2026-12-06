@@ -46,6 +46,10 @@ object PluginRouter {
         val pluginCache = PluginCacheDirectory.forPlugin(pluginsDir, source, id)
         Files.createDirectories(pluginCache)
 
+        if (source == "spiget") {
+            ManualPluginImporter.tryImportSpiget(serverDir, pluginsDir, id)
+        }
+
         if (forceRetry) PackageFailureStore.clear(serverDir, source, id, policy)
         else PackageFailureStore.shouldSuppress(serverDir, source, id, policy)?.let { failure ->
             Log.warn("Skipping \"$id\": previous ${failure.category} failure (${failure.message}); run `jarlet plugin update $id` to retry")
