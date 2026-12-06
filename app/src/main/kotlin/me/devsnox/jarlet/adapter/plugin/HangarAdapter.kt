@@ -238,7 +238,14 @@ object HangarAdapter : PluginSourceAdapter {
                 Log.info(
                     "\"$slug\" $targetVersion is hosted externally at $externalUrl -- redirecting to ${redirect.id} (${redirect.source})",
                 )
-                ExternalUrlRedirector.dispatch(redirect, serverDir, pluginsDir, trustRequested)
+                ExternalUrlRedirector.dispatch(
+                    redirect,
+                    sourceName,
+                    slug,
+                    serverDir,
+                    pluginsDir,
+                    trustRequested,
+                )
                 return
             }
 

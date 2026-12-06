@@ -243,7 +243,14 @@ object SpigetAdapter : PluginSourceAdapter {
                     Log.info(
                         "\"$label\" ($id) is hosted externally at $externalUrl -- redirecting to ${redirect.id} (${redirect.source})",
                     )
-                    ExternalUrlRedirector.dispatch(redirect, serverDir, pluginsDir, trustRequested)
+                    ExternalUrlRedirector.dispatch(
+                        redirect,
+                        sourceName,
+                        id,
+                        serverDir,
+                        pluginsDir,
+                        trustRequested,
+                    )
                     return
                 }
             }

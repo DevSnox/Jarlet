@@ -108,7 +108,7 @@ object ServerService {
         layout.ensure()
         val pluginsDir = layout.pluginCacheDir
         Files.createDirectories(pluginsDir)
-        PluginRouter.routeAll(serverDir, pluginsDir, toml.plugins, trustRequested = false)
+        PluginRouter.routeAll(serverDir, pluginsDir, toml.plugins, trustRequested = false, localOnly = true)
         var currentToml = toml
         for (entry in toml.plugins) {
             try {

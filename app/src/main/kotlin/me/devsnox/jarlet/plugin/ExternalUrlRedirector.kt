@@ -1,6 +1,9 @@
 package me.devsnox.jarlet.plugin
 
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import me.devsnox.jarlet.config.JarletToml
+import me.devsnox.jarlet.config.PluginStateStore
 import java.nio.file.Path
 
 /**
@@ -59,8 +62,35 @@ object ExternalUrlRedirector {
      * extra HTTP round-trip) on every future run instead of being
      * persisted after the first.
      */
-    fun dispatch(redirect: Redirect, serverDir: Path, pluginsDir: Path, trustRequested: Boolean) {
+    fun dispatch(
+        redirect: Redirect,
+        declaringSource: String,
+        declaringId: String,
+        serverDir: Path,
+        pluginsDir: Path,
+        trustRequested: Boolean,
+    ) {
         val adapter = matchers.first { it.sourceName == redirect.source }
         adapter.process(serverDir, pluginsDir, redirect.id, redirect.policy, trustRequested)
+
+        // Keep the declared source identity usable by activation. The target
+        // adapter owns the verified download, but the template still declares
+        // the original source/id (for example spiget:9089).
+        val targetState = PluginStateStore.read(serverDir, redirect.source, redirect.id) ?: return
+        val targetCache = PluginCacheDirectory.forPlugin(pluginsDir, redirect.source, redirect.id)
+            .resolve(targetState.file)
+        if (!Files.isRegularFile(targetCache)) return
+
+        val declaredCacheDir = PluginCacheDirectory.forPlugin(pluginsDir, declaringSource, declaringId)
+        Files.createDirectories(declaredCacheDir)
+        Files.copy(
+            targetCache,
+            declaredCacheDir.resolve(targetState.file),
+            StandardCopyOption.REPLACE_EXISTING,
+        )
+        PluginStateStore.write(
+            serverDir,
+            targetState.copy(source = declaringSource, id = declaringId),
+        )
     }
 }

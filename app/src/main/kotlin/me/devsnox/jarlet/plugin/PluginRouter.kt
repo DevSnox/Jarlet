@@ -32,6 +32,7 @@ object PluginRouter {
         policy: JarletToml.Policy,
         trustRequested: Boolean = false,
         forceRetry: Boolean = false,
+        localOnly: Boolean = false,
     ) {
         val adapter = AdapterRegistry.find(source)
         if (adapter == null) {
@@ -54,7 +55,9 @@ object PluginRouter {
         val installed = PluginStateStore.read(serverDir, source, id)
         if (installed != null) {
             val cached = pluginCache.resolve(installed.file)
-            if (!Files.isRegularFile(cached)) {
+            if (Files.isRegularFile(cached)) {
+                if (localOnly) return
+            } else {
                 Log.warn("Installed package for \"$id\" ($source) is missing from the cache; downloading it again")
                 PluginStateStore.remove(serverDir, source, id)
             }
@@ -86,6 +89,7 @@ object PluginRouter {
         declared: List<JarletToml.Plugin>,
         trustRequested: Boolean = false,
         forceRetry: Boolean = false,
+        localOnly: Boolean = false,
     ) {
         if (declared.isEmpty()) {
             Log.info("No plugins declared")
@@ -94,7 +98,7 @@ object PluginRouter {
 
         for (entry in declared) {
             try {
-                route(serverDir, pluginsDir, entry.source, entry.id, entry.policy, trustRequested, forceRetry)
+                route(serverDir, pluginsDir, entry.source, entry.id, entry.policy, trustRequested, forceRetry, localOnly)
             } catch (e: Exception) {
                 PackageFailureStore.record(serverDir, entry.source, entry.id, entry.policy, e)
                 Log.info("""Failed to update "${entry.id}" (${entry.source}): ${e.message}, continuing""")
