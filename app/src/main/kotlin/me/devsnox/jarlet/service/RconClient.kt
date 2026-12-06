@@ -57,6 +57,7 @@ object RconClient {
         var lastFailure: Exception? = null
         val deadline = System.nanoTime() + connectTimeout * 1_000_000_000L
         while (System.nanoTime() < deadline) {
+            var reloadCommandSent = false
             try {
                 Socket().use { socket ->
                     socket.connect(InetSocketAddress(host, port), commandTimeout * 1000)
@@ -65,6 +66,10 @@ object RconClient {
                     val output = DataOutputStream(socket.getOutputStream())
                     authenticate(input, output, password)
                     reloads.forEachIndexed { index, reload ->
+                        // Once the command is on the wire, retrying is unsafe:
+                        // the server may have executed it before the response
+                        // was lost, which would duplicate the reload.
+                        reloadCommandSent = true
                         executeCommand(input, output, index + 2, reload.command)
                         Log.info("Reloaded ${reload.plugin}")
                     }
@@ -72,6 +77,10 @@ object RconClient {
                 return
             } catch (exception: Exception) {
                 lastFailure = exception
+                if (reloadCommandSent) {
+                    Log.warn("RCON reload response failed after command was sent; not retrying to avoid duplicate execution: ${exception.message}")
+                    return
+                }
                 Thread.sleep(250)
             }
         }
